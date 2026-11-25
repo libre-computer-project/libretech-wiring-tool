@@ -12,8 +12,8 @@ Validates:
   - overlay .dts headers (Summary; Pins rows match gpio.map)
   - dt.map values name real non-symlink overlay basenames
   - dt.deps providers/consumers exist
-  - boot.config exists and states EMMC_BOOT_PARTITIONS and SPI_NOR as yes, no
-    or unknown
+  - boot.config exists and states EMMC_BOOT_PARTITIONS, SPI_NOR and SD_SLOT as
+    yes, no or unknown, and EMMC as socket, soldered, none or unknown
 
 Exit 0 always unless --strict (then non-zero if any WARNING).
 Prints WARNING: lines for make to surface.
@@ -166,15 +166,19 @@ def load_gpio_map(path: Path) -> list[dict]:
     return rows
 
 
-# boot.config: what the board's BootROM boots from, read by flashing tools.
+# boot.config: what the board's BootROM boots from and the storage media it
+# has, read by flashing tools.
 BOOT_CONFIG_KEYS = {"EMMC_BOOT_PARTITIONS": {"yes", "no", "unknown"},
-                    "SPI_NOR": {"yes", "no", "unknown"}}
+                    "SPI_NOR": {"yes", "no", "unknown"},
+                    "SD_SLOT": {"yes", "no", "unknown"},
+                    "EMMC": {"socket", "soldered", "none", "unknown"}}
 
 
 def boot_config_warnings(bname: str, text: str | None) -> list[str]:
     """Each required key once, with a value from its closed set; no other key."""
     if text is None:
-        return [f"{bname}/boot.config: missing (EMMC_BOOT_PARTITIONS, SPI_NOR = yes|no|unknown)"]
+        return [f"{bname}/boot.config: missing (EMMC_BOOT_PARTITIONS, SPI_NOR, SD_SLOT "
+                f"= yes|no|unknown; EMMC = socket|soldered|none|unknown)"]
     out: list[str] = []
     seen: dict[str, str] = {}
     for n, raw in enumerate(text.splitlines(), 1):
@@ -199,16 +203,22 @@ def boot_config_warnings(bname: str, text: str | None) -> list[str]:
     return out
 
 
+_MEDIA = "SD_SLOT=yes\nEMMC=socket\n"  # the storage keys, for the cases about the others
+
 BOOT_CONFIG_CASES = [
-    ("valid no", "# c\nEMMC_BOOT_PARTITIONS=no # user area only\nSPI_NOR=no\n", None),
-    ("valid unknown", "EMMC_BOOT_PARTITIONS=unknown\nSPI_NOR=unknown\n", None),
+    ("valid no", "# c\nEMMC_BOOT_PARTITIONS=no # user area only\nSPI_NOR=no\n" + _MEDIA, None),
+    ("valid unknown", "EMMC_BOOT_PARTITIONS=unknown\nSPI_NOR=unknown\nSD_SLOT=unknown\nEMMC=unknown\n", None),
+    ("valid soldered, no slot", "EMMC_BOOT_PARTITIONS=yes\nSPI_NOR=no\nSD_SLOT=no\nEMMC=soldered\n", None),
     ("missing file", None, "missing"),
     ("key absent", "# nothing\n", "not set"),
-    ("SPI_NOR absent", "EMMC_BOOT_PARTITIONS=no\n", "SPI_NOR not set"),
-    ("bad value", "EMMC_BOOT_PARTITIONS=maybe\nSPI_NOR=no\n", "want one of"),
-    ("set twice", "EMMC_BOOT_PARTITIONS=no\nEMMC_BOOT_PARTITIONS=yes\nSPI_NOR=no\n", "set twice"),
-    ("unknown key", "EMMC_BOOT_PARTITIONS=no\nSPI_NOR=no\nNOR=yes\n", "unknown key"),
-    ("not key=value", "EMMC_BOOT_PARTITIONS no\nSPI_NOR=no\n", "not KEY=VALUE"),
+    ("SPI_NOR absent", "EMMC_BOOT_PARTITIONS=no\n" + _MEDIA, "SPI_NOR not set"),
+    ("SD_SLOT absent", "EMMC_BOOT_PARTITIONS=no\nSPI_NOR=no\nEMMC=socket\n", "SD_SLOT not set"),
+    ("EMMC absent", "EMMC_BOOT_PARTITIONS=no\nSPI_NOR=no\nSD_SLOT=yes\n", "EMMC not set"),
+    ("bad value", "EMMC_BOOT_PARTITIONS=maybe\nSPI_NOR=no\n" + _MEDIA, "want one of"),
+    ("EMMC is not yes/no", "EMMC_BOOT_PARTITIONS=no\nSPI_NOR=no\nSD_SLOT=yes\nEMMC=yes\n", "want one of"),
+    ("set twice", "EMMC_BOOT_PARTITIONS=no\nEMMC_BOOT_PARTITIONS=yes\nSPI_NOR=no\n" + _MEDIA, "set twice"),
+    ("unknown key", "EMMC_BOOT_PARTITIONS=no\nSPI_NOR=no\n" + _MEDIA + "NOR=yes\n", "unknown key"),
+    ("not key=value", "EMMC_BOOT_PARTITIONS no\nSPI_NOR=no\n" + _MEDIA, "not KEY=VALUE"),
 ]
 
 
@@ -933,7 +943,9 @@ def export_boot(bname: str, text: str | None) -> tuple[dict | None, list[str]]:
             vals[key] = val
     return {"format": BOOT_EXPORT_FORMAT, "board": bname,
             "spiNor": vals["SPI_NOR"],
-            "emmcBootPartitions": vals["EMMC_BOOT_PARTITIONS"]}, []
+            "emmcBootPartitions": vals["EMMC_BOOT_PARTITIONS"],
+            "sdSlot": vals["SD_SLOT"],
+            "emmc": vals["EMMC"]}, []
 
 
 def export_board(bname: str, rows: list[dict], rpi: str | None) -> tuple[dict | None, list[str]]:
@@ -1063,10 +1075,11 @@ def self_test() -> int:
     judge("export", "a footnoted name exports bare", [] if got == ["GPIOAO_8"] else [f"{got}"], None)
     for label, text, expect in BOOT_CONFIG_CASES:
         judge("boot.config", label, boot_config_warnings("case", text), expect)
-    doc, why = export_boot("case", "EMMC_BOOT_PARTITIONS=no\nSPI_NOR=yes # NOR\n")
-    judge("boot.config", "export carries both keys",
-          [] if doc and doc["spiNor"] == "yes" and doc["emmcBootPartitions"] == "no" else [f"{doc} {why}"], None)
-    doc, why = export_boot("case", "EMMC_BOOT_PARTITIONS=maybe\nSPI_NOR=yes\n")
+    doc, why = export_boot("case", "EMMC_BOOT_PARTITIONS=no\nSPI_NOR=yes # NOR\nSD_SLOT=no\nEMMC=soldered\n")
+    judge("boot.config", "export carries every key",
+          [] if doc and doc["spiNor"] == "yes" and doc["emmcBootPartitions"] == "no" and doc["sdSlot"] == "no"
+          and doc["emmc"] == "soldered" else [f"{doc} {why}"], None)
+    doc, why = export_boot("case", "EMMC_BOOT_PARTITIONS=maybe\nSPI_NOR=yes\n" + _MEDIA)
     judge("boot.config", "export refuses a file the check rejects", why if doc is None else [], "want one of")
 
     print(f"check-lwt --self-test: {total - failed}/{total} cases pass "

@@ -46,7 +46,8 @@ Default: `/opt/librecomputer/libretech-wiring-tool/`
 ```
 
 `boot.config` (in `libre-computer-dtoverlay`) says what the board's BootROM boots
-from, for flashing tools; nothing in LWT itself reads it.
+from and which storage media the board has, for flashing tools; nothing in LWT
+itself reads it.
 `EMMC_BOOT_PARTITIONS=yes` means the bootloader can live in the eMMC `boot0` /
 `boot1` hardware partitions; `no` means the BootROM reads the eMMC user area
 only, so the bootloader sits at the vendor boot sector before the first
@@ -58,6 +59,12 @@ bootloader in it to an SD card, or to an eMMC whose boot partitions the BootROM
 does not boot, checks that the bootloader fits before the first partition and
 writes it there, or warns that the board will not boot. An SD card has no boot
 partitions, so there the bootloader is always in the user area.
+`SD_SLOT=yes` means the board has a microSD slot; `no` means it has none;
+`unknown` means not shown (on a compute module the slot is the carrier's), and a
+tool asks rather than assume either way. `EMMC=socket` means an eMMC module
+socket, so the eMMC can be taken off and written in a USB reader; `soldered`
+means an eMMC soldered on the board (on a compute module, on the module);
+`none` means no eMMC; `unknown` means it varies by build or is not shown.
 `make check` validates every board's file.
 
 The packages register `/usr/bin/lgpio` and `/usr/bin/ldto` with
