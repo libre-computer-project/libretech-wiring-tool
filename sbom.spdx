@@ -2728,7 +2728,7 @@ LicenseConcluded: NOASSERTION
 LicenseInfoInFile: MIT
 FileCopyrightText: <text>Copyright (C) 2021 Da Xue <da@libre.computer></text>
 
-FileName: ./libre-computer/med-mt83-ace/boot.config
+FileName: ./libre-computer/med-mt83-ace-v01/boot.config
 SPDXID: SPDXRef-244176eb2bc39b3425aa6d34664a926e
 FileChecksum: SHA1: 7e55b0616b3e366baea6cabe1a00be3186cdf550
 LicenseConcluded: NOASSERTION
@@ -2736,7 +2736,7 @@ LicenseInfoInFile: MIT
 LicenseInfoInFile: MIT
 FileCopyrightText: <text>SPDX-FileCopyrightText: 2021-2026 Libre Computer Project contributors</text>
 
-FileName: ./libre-computer/med-mt83-ace/dt.config
+FileName: ./libre-computer/med-mt83-ace-v01/dt.config
 SPDXID: SPDXRef-2700ac755b7da0702c9ba9b922b541cb
 FileChecksum: SHA1: ff00c853ec1427b4066f0b231e752ac873bbb31f
 LicenseConcluded: NOASSERTION
@@ -2744,7 +2744,7 @@ LicenseInfoInFile: MIT
 LicenseInfoInFile: MIT
 FileCopyrightText: <text>SPDX-FileCopyrightText: 2021-2026 Libre Computer Project contributors</text>
 
-FileName: ./libre-computer/med-mt83-ace/dt.deps
+FileName: ./libre-computer/med-mt83-ace-v01/dt.deps
 SPDXID: SPDXRef-16d870556db02c6fac359177c2c58783
 FileChecksum: SHA1: 1c8e04c4129fc41a4b8ece079cbb584eaac7dc53
 LicenseConcluded: NOASSERTION
@@ -2752,14 +2752,14 @@ LicenseInfoInFile: MIT
 LicenseInfoInFile: MIT
 FileCopyrightText: <text>SPDX-FileCopyrightText: 2021-2026 Libre Computer Project contributors</text>
 
-FileName: ./libre-computer/med-mt83-ace/dt.map
+FileName: ./libre-computer/med-mt83-ace-v01/dt.map
 SPDXID: SPDXRef-facd6407d11fe3dec0b743db2f8772aa
 FileChecksum: SHA1: 979aa15fe6c46bdb79881ad059f6a3ab6af6620e
 LicenseConcluded: NOASSERTION
 LicenseInfoInFile: MIT
 FileCopyrightText: <text>Copyright (C) 2026 Da Xue <da@libre.computer></text>
 
-FileName: ./libre-computer/med-mt83-ace/dt/dsi-rpi-7inch.dts
+FileName: ./libre-computer/med-mt83-ace-v01/dt/dsi-rpi-7inch.dts
 SPDXID: SPDXRef-1a4f4d8ff040a44cf0de21d3d2d11df3
 FileChecksum: SHA1: 96ba5bd4287c60a28eb08639e966cc48dd954775
 LicenseConcluded: NOASSERTION
@@ -2767,7 +2767,7 @@ LicenseInfoInFile: GPL-2.0-or-later
 LicenseInfoInFile: MIT
 FileCopyrightText: <text>Copyright (C) 2026 Libre Computer, Inc.</text>
 
-FileName: ./libre-computer/med-mt83-ace/gpio.map
+FileName: ./libre-computer/med-mt83-ace-v01/gpio.map
 SPDXID: SPDXRef-0c87778278323783d18189001000d963
 FileChecksum: SHA1: ec0022da80dbda11b6a1fe13baafde00aaed78e5
 LicenseConcluded: NOASSERTION
