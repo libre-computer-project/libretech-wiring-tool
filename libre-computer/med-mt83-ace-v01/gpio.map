@@ -13,6 +13,12 @@
 # CON1 side (R145, R144, R146, R149, R147, R148 in that order); Ref is the
 # header-side net. Pins 2/4 are EX_DTB_POWER, the 5 V Type-C VBUS through R3
 # (0 R) -- the schematic, not the layout, states the voltage.
+#
+# J4004 and J3, the two 3-pin 2.54 mm UART headers, from the same V0.1 layout:
+# J4004 is UART0, the console (1 URXD0, 2 UTXD0, 3 GND; UART0 is also on CON1
+# pins 8/10, so drive only one), J3 is UART1 (1 UART1_RX on ball H3 / GPIO121,
+# 2 UART1_TX on ball H4 / GPIO115, 3 GND). Both are 1.8 V, with no level
+# shifter. Pin 1 is the pin nearest the board edge.
 #rpi-header: CON1
 #Header	Pin	Chip	Line	sysfs	Name	Pad	Ref	Desc
 CON1	1	3.3V	3.3V	3.3V	3.3V	3.3V	RASP_3V3	3.3V
@@ -55,3 +61,9 @@ CON1	37	0	169	681	GPIO169	AD25	PWM_C	PWM_C CMMCLK3 CMVREF1 AGPS_SYNC TDM_BCK_2nd
 CON1	38	0	3	515	GPIO3	AG1	RASPI_PCM_DI	PCM0_DI SDA6 TDM_MCK I2S3_DO SCP_VREQ_VAO
 CON1	39	GND	GND	GND	GND	GND	D_GND	GND
 CON1	40	0	2	514	GPIO2	AG2	RASPI_PCM_DO	PCM0_DO SCL6 SCP_SPI2_CK I2S3_LRCK SPI2_CLK
+J4004	1	0	95	607	GPIO95	AD2	URXD0	URXD0 UTXD0
+J4004	2	0	96	608	GPIO96	AD1	UTXD0	UTXD0 URXD0
+J4004	3	GND	GND	GND	GND	GND	D_GND	GND
+J3	1	0	121	633	GPIO121	H3	UART1_RX	CONN_HRST_B URXD1
+J3	2	0	115	627	GPIO115	H4	UART1_TX	CONN_BT_CLK UTXD1
+J3	3	GND	GND	GND	GND	GND	D_GND	GND
