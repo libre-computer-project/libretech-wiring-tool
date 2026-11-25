@@ -60,11 +60,14 @@ does not boot, checks that the bootloader fits before the first partition and
 writes it there, or warns that the board will not boot. An SD card has no boot
 partitions, so there the bootloader is always in the user area.
 `SD_SLOT=yes` means the board has a microSD slot; `no` means it has none;
-`unknown` means not shown (on a compute module the slot is the carrier's), and a
-tool asks rather than assume either way. `EMMC=socket` means an eMMC module
+`unknown` means not shown (on a compute module the slot is the carrier's): a
+tool still offers an SD card, and says that the slot is not documented (on a
+compute module, that it is the carrier's). `EMMC=socket` means an eMMC module
 socket, so the eMMC can be taken off and written in a USB reader; `soldered`
 means an eMMC soldered on the board (on a compute module, on the module);
-`none` means no eMMC; `unknown` means it varies by build or is not shown.
+`none` means no eMMC; `unknown` means it varies by build or is not shown, and a
+tool never offers it as a module to write in a USB reader. A board with no
+`boot.config` is read as every key `unknown`, under the same rules.
 `make check` validates every board's file.
 
 The packages register `/usr/bin/lgpio` and `/usr/bin/ldto` with
