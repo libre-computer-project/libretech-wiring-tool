@@ -89,6 +89,9 @@ BALL_RE = re.compile(r"^[A-Z]{1,2}[0-9]{1,2}$")
 CLASS_CHIPS = {
     "3.3V", "3.0V", "1.8V", "5V", "12V", "GND", "ADC", "DAC", "PHY", "USB",
     "PCIE", "POE", "NC", "FLASH", "CLK", "I2C", "AUDIO", "CVBS",
+    # module edge connectors (the AML CMs' J1/J2, med-mt88-mx-g5-v04 J2502):
+    # the classes hardware-gpio's gen-pinout-data.py CHIP_CLASS knows
+    "ETH", "HDMI", "DP", "MIPI", "CEC", "SD", "VREF", "BAT", "VIN", "CTRL",
 }
 
 

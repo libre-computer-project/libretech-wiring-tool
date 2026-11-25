@@ -518,6 +518,11 @@ SUPPLY_NAME = re.compile(r"(?:[AD])?(?:VCC|VDD|VBUS|VBAT|VIN|VPP)[A-Z0-9._+-]*"
 # P3V3, 5V_OUT -- is a supply too: one '_'/'-' separated part is a voltage.
 VOLTAGE_PART = re.compile(r"\+?P?\d+(?:[.]\d+)?V\d*", re.I)
 NET_NAME = re.compile(r"[+A-Za-z0-9._-]+")
+# Chip classes that are supplies of no fixed voltage, so they constrain only the
+# sign: BAT is a battery rail (med-mt88-mx-g5-v04 J2502.30/32 VBAT, a Li-ion
+# cell). VIN (J2502.22-28 DC_IN, the module's 4.5-23 V input) already reads as
+# a supply through SUPPLY_NAME.
+CHIP_RAIL = {"BAT": ("SUPPLY", None)}
 
 
 def rail_mv(name: str) -> int | None:
@@ -571,7 +576,7 @@ def rail_verdict(chip: str, ref: str) -> str | None:
     is the entire cost of a check nobody trusts. What still has to fire, and
     does, is either of those names against Chip=GND.
     """
-    c, r = rail_class(chip), rail_class(ref)
+    c, r = CHIP_RAIL.get(chip) or rail_class(chip), rail_class(ref)
     if r is None:
         # Chip may still say rail here (Ref '-' or a connector label). Nothing
         # to compare against, so nothing to claim.
@@ -792,6 +797,10 @@ SELF_TEST = [
     ("CTRL", "VDDEE_LED_GREEN", False),     # aml-a311d-cm J1.21
     ("GND", "VDDAO_LED_RED", False),        # not a rail, so no sign to check
     ("GND", "-", False),
+    ("BAT", "VBAT", False),                 # med-mt88-mx-g5-v04 J2502.30, battery
+    ("BAT", "GND", True),                   # a battery row on a ground net
+    ("VIN", "DC_IN", False),                # J2502.22: DC_IN names no voltage
+    ("VIN", "GND", True),
 ]
 
 
