@@ -66,8 +66,15 @@ compute module, that it is the carrier's). `EMMC=socket` means an eMMC module
 socket, so the eMMC can be taken off and written in a USB reader; `soldered`
 means an eMMC soldered on the board (on a compute module, on the module);
 `none` means no eMMC; `unknown` means it varies by build or is not shown, and a
-tool never offers it as a module to write in a USB reader. A board with no
-`boot.config` is read as every key `unknown`, under the same rules.
+tool never offers it as a module to write in a USB reader. For a board with no
+`boot.config`, each key is `unknown`, under the same rules, unless the tool has
+another source for that board, which it names. The Libre Computer app has two:
+the board's storage keywords on libre.computer give `SD_SLOT` and `EMMC` (`yes`
+/ `socket` for a keyword naming the medium, `no` / `none` where the keywords
+name the board's storage without it, `unknown` where they name no storage;
+`shared/core/catalogue/images.go` `sdSlotFact`, `emmcFact`), and its board
+profile's `nor` flag gives `SPI_NOR` (`yes` or `no`;
+`shared/core/catalogue/bootfacts.go` `NorFact`, `UserAreaBootloader`).
 `make check` validates every board's file.
 
 The packages register `/usr/bin/lgpio` and `/usr/bin/ldto` with
