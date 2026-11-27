@@ -13,7 +13,9 @@ Validates:
   - dt.map values name real non-symlink overlay basenames
   - dt.deps providers/consumers exist
   - boot.config exists and states EMMC_BOOT_PARTITIONS, SPI_NOR and SD_SLOT as
-    yes, no or unknown, and EMMC as socket, soldered, none or unknown
+    yes, no or unknown, EMMC_BOOT_SELECT as switch, boot-operation, none or
+    unknown (agreeing with EMMC_BOOT_PARTITIONS), and EMMC as socket, soldered,
+    none or unknown
 
 Exit 0 always unless --strict (then non-zero if any WARNING).
 Prints WARNING: lines for make to surface.
@@ -172,16 +174,27 @@ def load_gpio_map(path: Path) -> list[dict]:
 # boot.config: what the board's BootROM boots from and the storage media it
 # has, read by flashing tools.
 BOOT_CONFIG_KEYS = {"EMMC_BOOT_PARTITIONS": {"yes", "no", "unknown"},
+                    "EMMC_BOOT_SELECT": {"switch", "boot-operation", "none", "unknown"},
                     "SPI_NOR": {"yes", "no", "unknown"},
                     "SD_SLOT": {"yes", "no", "unknown"},
                     "EMMC": {"socket", "soldered", "none", "unknown"}}
 
+# EMMC_BOOT_SELECT against EMMC_BOOT_PARTITIONS: a BootROM that reads the user
+# area only has no method (none); one that boots a boot partition has one
+# (switch, boot-operation, or unknown until it is read or measured); an
+# unshown EMMC_BOOT_PARTITIONS cannot have a known method.
+BOOT_SELECT_FOR = {"no": {"none"},
+                   "yes": {"switch", "boot-operation", "unknown"},
+                   "unknown": {"unknown"}}
+
 
 def boot_config_warnings(bname: str, text: str | None) -> list[str]:
-    """Each required key once, with a value from its closed set; no other key."""
+    """Each required key once, with a value from its closed set; no other key;
+    EMMC_BOOT_SELECT agreeing with EMMC_BOOT_PARTITIONS."""
     if text is None:
         return [f"{bname}/boot.config: missing (EMMC_BOOT_PARTITIONS, SPI_NOR, SD_SLOT "
-                f"= yes|no|unknown; EMMC = socket|soldered|none|unknown)"]
+                f"= yes|no|unknown; EMMC_BOOT_SELECT = switch|boot-operation|none|unknown; "
+                f"EMMC = socket|soldered|none|unknown)"]
     out: list[str] = []
     seen: dict[str, str] = {}
     for n, raw in enumerate(text.splitlines(), 1):
@@ -203,25 +216,43 @@ def boot_config_warnings(bname: str, text: str | None) -> list[str]:
     for key in BOOT_CONFIG_KEYS:
         if key not in seen:
             out.append(f"{bname}/boot.config: {key} not set")
+    part, sel = seen.get("EMMC_BOOT_PARTITIONS"), seen.get("EMMC_BOOT_SELECT")
+    if part in BOOT_SELECT_FOR and sel in BOOT_CONFIG_KEYS["EMMC_BOOT_SELECT"] \
+            and sel not in BOOT_SELECT_FOR[part]:
+        out.append(f"{bname}/boot.config: EMMC_BOOT_SELECT={sel} with EMMC_BOOT_PARTITIONS={part}, "
+                   f"want one of {'|'.join(sorted(BOOT_SELECT_FOR[part]))}")
     return out
 
 
 _MEDIA = "SD_SLOT=yes\nEMMC=socket\n"  # the storage keys, for the cases about the others
+_UA = "EMMC_BOOT_SELECT=none\n"  # the method of a user-area-only BootROM
 
 BOOT_CONFIG_CASES = [
-    ("valid no", "# c\nEMMC_BOOT_PARTITIONS=no # user area only\nSPI_NOR=no\n" + _MEDIA, None),
-    ("valid unknown", "EMMC_BOOT_PARTITIONS=unknown\nSPI_NOR=unknown\nSD_SLOT=unknown\nEMMC=unknown\n", None),
-    ("valid soldered, no slot", "EMMC_BOOT_PARTITIONS=yes\nSPI_NOR=no\nSD_SLOT=no\nEMMC=soldered\n", None),
+    ("valid no", "# c\nEMMC_BOOT_PARTITIONS=no # user area only\n" + _UA + "SPI_NOR=no\n" + _MEDIA, None),
+    ("valid unknown", "EMMC_BOOT_PARTITIONS=unknown\nEMMC_BOOT_SELECT=unknown\nSPI_NOR=unknown\n"
+     "SD_SLOT=unknown\nEMMC=unknown\n", None),
+    ("valid soldered, no slot", "EMMC_BOOT_PARTITIONS=yes\nEMMC_BOOT_SELECT=boot-operation\nSPI_NOR=no\n"
+     "SD_SLOT=no\nEMMC=soldered\n", None),
+    ("valid switch", "EMMC_BOOT_PARTITIONS=yes\nEMMC_BOOT_SELECT=switch\nSPI_NOR=no\n" + _MEDIA, None),
     ("missing file", None, "missing"),
     ("key absent", "# nothing\n", "not set"),
-    ("SPI_NOR absent", "EMMC_BOOT_PARTITIONS=no\n" + _MEDIA, "SPI_NOR not set"),
-    ("SD_SLOT absent", "EMMC_BOOT_PARTITIONS=no\nSPI_NOR=no\nEMMC=socket\n", "SD_SLOT not set"),
-    ("EMMC absent", "EMMC_BOOT_PARTITIONS=no\nSPI_NOR=no\nSD_SLOT=yes\n", "EMMC not set"),
-    ("bad value", "EMMC_BOOT_PARTITIONS=maybe\nSPI_NOR=no\n" + _MEDIA, "want one of"),
-    ("EMMC is not yes/no", "EMMC_BOOT_PARTITIONS=no\nSPI_NOR=no\nSD_SLOT=yes\nEMMC=yes\n", "want one of"),
-    ("set twice", "EMMC_BOOT_PARTITIONS=no\nEMMC_BOOT_PARTITIONS=yes\nSPI_NOR=no\n" + _MEDIA, "set twice"),
-    ("unknown key", "EMMC_BOOT_PARTITIONS=no\nSPI_NOR=no\n" + _MEDIA + "NOR=yes\n", "unknown key"),
-    ("not key=value", "EMMC_BOOT_PARTITIONS no\nSPI_NOR=no\n" + _MEDIA, "not KEY=VALUE"),
+    ("SPI_NOR absent", "EMMC_BOOT_PARTITIONS=no\n" + _UA + _MEDIA, "SPI_NOR not set"),
+    ("SD_SLOT absent", "EMMC_BOOT_PARTITIONS=no\n" + _UA + "SPI_NOR=no\nEMMC=socket\n", "SD_SLOT not set"),
+    ("EMMC absent", "EMMC_BOOT_PARTITIONS=no\n" + _UA + "SPI_NOR=no\nSD_SLOT=yes\n", "EMMC not set"),
+    ("EMMC_BOOT_SELECT absent", "EMMC_BOOT_PARTITIONS=yes\nSPI_NOR=no\n" + _MEDIA, "EMMC_BOOT_SELECT not set"),
+    ("bad value", "EMMC_BOOT_PARTITIONS=maybe\n" + _UA + "SPI_NOR=no\n" + _MEDIA, "want one of"),
+    ("EMMC is not yes/no", "EMMC_BOOT_PARTITIONS=no\n" + _UA + "SPI_NOR=no\nSD_SLOT=yes\nEMMC=yes\n",
+     "want one of"),
+    ("a method on a user-area ROM", "EMMC_BOOT_PARTITIONS=no\nEMMC_BOOT_SELECT=switch\nSPI_NOR=no\n" + _MEDIA,
+     "EMMC_BOOT_SELECT=switch with EMMC_BOOT_PARTITIONS=no"),
+    ("no method on a boot-partition ROM", "EMMC_BOOT_PARTITIONS=yes\n" + _UA + "SPI_NOR=no\n" + _MEDIA,
+     "EMMC_BOOT_SELECT=none with EMMC_BOOT_PARTITIONS=yes"),
+    ("a known method on an unshown ROM", "EMMC_BOOT_PARTITIONS=unknown\nEMMC_BOOT_SELECT=switch\nSPI_NOR=no\n"
+     + _MEDIA, "with EMMC_BOOT_PARTITIONS=unknown"),
+    ("set twice", "EMMC_BOOT_PARTITIONS=no\nEMMC_BOOT_PARTITIONS=yes\n" + _UA + "SPI_NOR=no\n" + _MEDIA,
+     "set twice"),
+    ("unknown key", "EMMC_BOOT_PARTITIONS=no\n" + _UA + "SPI_NOR=no\n" + _MEDIA + "NOR=yes\n", "unknown key"),
+    ("not key=value", "EMMC_BOOT_PARTITIONS no\n" + _UA + "SPI_NOR=no\n" + _MEDIA, "not KEY=VALUE"),
 ]
 
 
@@ -947,6 +978,7 @@ def export_boot(bname: str, text: str | None) -> tuple[dict | None, list[str]]:
     return {"format": BOOT_EXPORT_FORMAT, "board": bname,
             "spiNor": vals["SPI_NOR"],
             "emmcBootPartitions": vals["EMMC_BOOT_PARTITIONS"],
+            "emmcBootSelect": vals["EMMC_BOOT_SELECT"],
             "sdSlot": vals["SD_SLOT"],
             "emmc": vals["EMMC"]}, []
 
@@ -1078,11 +1110,13 @@ def self_test() -> int:
     judge("export", "a footnoted name exports bare", [] if got == ["GPIOAO_8"] else [f"{got}"], None)
     for label, text, expect in BOOT_CONFIG_CASES:
         judge("boot.config", label, boot_config_warnings("case", text), expect)
-    doc, why = export_boot("case", "EMMC_BOOT_PARTITIONS=no\nSPI_NOR=yes # NOR\nSD_SLOT=no\nEMMC=soldered\n")
+    doc, why = export_boot("case", "EMMC_BOOT_PARTITIONS=yes\nEMMC_BOOT_SELECT=boot-operation\n"
+                           "SPI_NOR=yes # NOR\nSD_SLOT=no\nEMMC=soldered\n")
     judge("boot.config", "export carries every key",
-          [] if doc and doc["spiNor"] == "yes" and doc["emmcBootPartitions"] == "no" and doc["sdSlot"] == "no"
+          [] if doc and doc["spiNor"] == "yes" and doc["emmcBootPartitions"] == "yes"
+          and doc["emmcBootSelect"] == "boot-operation" and doc["sdSlot"] == "no"
           and doc["emmc"] == "soldered" else [f"{doc} {why}"], None)
-    doc, why = export_boot("case", "EMMC_BOOT_PARTITIONS=maybe\nSPI_NOR=yes\n" + _MEDIA)
+    doc, why = export_boot("case", "EMMC_BOOT_PARTITIONS=maybe\n" + _UA + "SPI_NOR=yes\n" + _MEDIA)
     judge("boot.config", "export refuses a file the check rejects", why if doc is None else [], "want one of")
 
     print(f"check-lwt --self-test: {total - failed}/{total} cases pass "

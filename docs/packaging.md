@@ -51,7 +51,16 @@ itself reads it.
 `EMMC_BOOT_PARTITIONS=yes` means the bootloader can live in the eMMC `boot0` /
 `boot1` hardware partitions; `no` means the BootROM reads the eMMC user area
 only, so the bootloader sits at the vendor boot sector before the first
-partition; `unknown` means not shown and is treated as `no`. `SPI_NOR=yes`
+partition; `unknown` means not shown and is treated as `no`.
+`EMMC_BOOT_SELECT` says how the BootROM reaches a boot partition: `switch`
+means it switches to `boot0` / `boot1` itself, so nothing sets the eMMC's
+`PARTITION_CONFIG`; `boot-operation` means it runs the eMMC boot operation,
+which the card serves only from the boot partition `BOOT_PARTITION_ENABLE`
+(EXT_CSD 179) enables, so the board's own U-Boot sets that field after writing
+the bootloader there (a flashing tool does not, and cannot over USB mass
+storage); `none` goes with `EMMC_BOOT_PARTITIONS=no`; `unknown` means not read
+from the ROM or measured, and a tool then writes no bootloader to a boot
+partition. `SPI_NOR=yes`
 means the board has SPI NOR, which holds its bootloader; `no` means none is
 fitted; `unknown` means it varies by build or is not shown, and is treated as
 `no`. On a board with no SPI NOR, a tool that writes a whole OS image with no
