@@ -558,5 +558,67 @@ check "disable of a merged overlay with a stale configfs node: refused" says "me
 check "...the node is left alone" [ -d "$CFG/pwm-a" ]
 rm -rf "$CFG"
 
+# --- /aliases at runtime: the RTC overlays ---------------------------------
+# design/rules/audit/2026-11-24-rtc-all-boards-review.md step 7: the RTC
+# overlays name the chip rtc0 under /aliases, and the kernel reads /aliases
+# once, at boot. An overlay put in through configfs therefore names nothing --
+# the chip is a later rtcN and sets no clock -- so enable has to say so and
+# point at the command that does reach it, without refusing.
+mkov_alias() { # mkov_alias NAME PROPERTIES -- overlay with an /aliases fragment
+	cat > "$V/aml-s905x-cc/dt/$1.dts" <<-EOF
+	/dts-v1/;
+	/plugin/;
+	/ {
+		compatible = "libre-computer,aml-s905x-cc";
+		fragment@0 {
+			target-path = "/";
+			__overlay__ {
+				test-h { status = "okay"; };
+			};
+		};
+		fragment@1 {
+			target-path = "/aliases";
+			__overlay__ {
+	$2
+			};
+		};
+	};
+	EOF
+	dtc -q -@ -I dts -O dtb -o "$V/aml-s905x-cc/dt/$1.dtbo" "$V/aml-s905x-cc/dt/$1.dts"
+}
+run reset
+boot
+mkov_alias test-alias-rtc '			rtc0 = "/soc/bus@c8100000/i2c@500/rtc@52";
+			rtc1 = "/soc/bus@c8100000/rtc@a8";'
+mkdir -p "$CFG" "$S/shim-alias"
+# configfs gives a new node a status file the kernel writes; a scratch root has
+# no kernel, so the mkdir shim plays that part and lets a real apply finish.
+printf '#!/bin/sh\n/bin/mkdir "$@" || exit $?\nfor d in "$@"; do case "$d" in */device-tree/overlays/*) [ -d "$d" ] && printf applied > "$d/status" ;; esac; done\n' > "$S/shim-alias/mkdir"
+chmod +x "$S/shim-alias/mkdir"
+VENDOR=$V run enable --dry-run test-alias-rtc
+check "enable of an /aliases overlay: warns that a runtime overlay names nothing" says "sets /aliases (rtc0 rtc1)"
+check "...names the merge that does reach them" says "for the names: ldto merge test-alias-rtc and reboot"
+check "...and only warns: the dry-run is not refused" rc_is 0
+PATH="$S/shim-alias:$PATH" VENDOR=$V run enable test-alias-rtc
+check "enable of an /aliases overlay: still applied" says "Overlay test-alias-rtc: applied"
+check "...the warning did not stop the apply" rc_is 0
+rm -rf "$CFG"
+VENDOR=$V run enable --dry-run pwm-a
+check "an overlay with no /aliases fragment: no warning" bash -c "! printf '%s' \"\$1\" | grep -q 'runtime overlay sets none'" _ "$OUT"
+mkdir -p "$CFG"
+VENDOR=$V run merge test-alias-rtc
+boot
+check "the merged /aliases overlay is this boot's record" [ "$(chosen libretech,ldto-merged)" = "test-alias-rtc" ]
+run enable --dry-run test-alias-rtc
+check "enable of an overlay already merged in this boot's DT: no alias warning" bash -c "! printf '%s' \"\$1\" | grep -q 'runtime overlay sets none'" _ "$OUT"
+# a kernel package rewriting the ESP DTB replaces the merged override: the
+# chip falls back to a later id until it is merged again, so status names it
+rm -rf "$CFG"
+cp -f "$BASE" "$OVR"
+run status
+check "a kernel package replaced the merged /aliases override: replaced" state_is replaced
+check "...and status names the overlay to merge again" says "not in it: test-alias-rtc -- merge them again"
+rm -rf "$CFG"
+
 echo "ldto merge lifecycle: $pass pass, $fail fail"
 [ "$fail" -eq 0 ]

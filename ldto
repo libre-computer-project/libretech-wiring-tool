@@ -670,6 +670,31 @@ LDTO_enableLivePreflight()
 	return 0
 }
 
+# /aliases is read once, when the kernel boots: a fragment under
+# target-path = "/aliases" changes nothing when the overlay goes in through
+# configfs. Say so, and name the command that does reach it (merge + reboot).
+# Reuses LDTO_derivedAliasClaims, the same reader the conflict gate uses.
+LDTO_warnRuntimeAliases()
+{
+	local dto dts claims keys booted_list
+	booted_list=$(LDTO_bootedMerged | tr '\n' ' ')
+	for dto in "$@"; do
+		# An overlay already merged in this boot's DT has its aliases live: this
+		# enable changes nothing for them, so there is nothing to warn about.
+		case " $booted_list " in *" $dto "*) continue ;; esac
+		dts=$(LDTO_getDTS "$dto")
+		[ -n "$dts" ] || continue
+		claims=$(LDTO_derivedAliasClaims "$dts" 2>/dev/null || true)
+		if [ -z "$claims" ]; then
+			# /aliases present but no key derived: still warn, without names
+			grep -qE 'target-path[[:space:]]*=[[:space:]]*"/aliases"' "$dts" 2>/dev/null || continue
+		fi
+		keys=$(printf '%s\n' "$claims" | sed -n 's/^alias://p' | paste -sd' ' -)
+		echo "WARNING: overlay '$dto' sets /aliases${keys:+ ($keys)}: the kernel reads /aliases only at boot, so a runtime overlay sets none of them; this enable still applies the nodes -- for the names: ldto merge $dto and reboot" >&2
+	done
+	return 0
+}
+
 LDTO_enable()
 {
 	local dry_run=0
@@ -747,6 +772,7 @@ LDTO_enable()
 		local seq_out
 		seq_out=$(LDTO_planSequence "${args[@]}") || return 1
 		mapfile -t seq <<<"$seq_out"
+		LDTO_warnRuntimeAliases "${seq[@]}"
 		for b in "${seq[@]}"; do
 			if LDTO_listHas "$b" "${booted[@]}"; then
 				echo "Overlay $b: already merged in this boot's DT" >&2
@@ -789,6 +815,7 @@ LDTO_enable()
 	local seq_out
 	seq_out=$(LDTO_planSequence "${args[@]}") || return 1
 	mapfile -t seq <<<"$seq_out"
+	LDTO_warnRuntimeAliases "${seq[@]}"
 
 	# Resolve .dtbo for every step before touching configfs
 	local dto dtbo_file
