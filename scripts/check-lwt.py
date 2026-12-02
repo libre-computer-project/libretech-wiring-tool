@@ -173,11 +173,14 @@ def load_gpio_map(path: Path) -> list[dict]:
 
 # boot.config: what the board's BootROM boots from and the storage media it
 # has, read by flashing tools.
+# SPI_NOR and EMMC take `strap` on a design that fits the medium per unit, a boot
+# strap choosing which one the BootROM boots (the AML-S905X-CC-V3, the
+# MED-MT88-MX): known to vary, so a tool asks the unit, unlike `unknown`.
 BOOT_CONFIG_KEYS = {"EMMC_BOOT_PARTITIONS": {"yes", "no", "unknown"},
                     "EMMC_BOOT_SELECT": {"switch", "boot-operation", "none", "unknown"},
-                    "SPI_NOR": {"yes", "no", "unknown"},
+                    "SPI_NOR": {"yes", "no", "strap", "unknown"},
                     "SD_SLOT": {"yes", "no", "unknown"},
-                    "EMMC": {"socket", "soldered", "none", "unknown"}}
+                    "EMMC": {"socket", "soldered", "none", "strap", "unknown"}}
 
 # EMMC_BOOT_SELECT against EMMC_BOOT_PARTITIONS: a BootROM that reads the user
 # area only has no method (none); one that boots a boot partition has one
@@ -192,9 +195,10 @@ def boot_config_warnings(bname: str, text: str | None) -> list[str]:
     """Each required key once, with a value from its closed set; no other key;
     EMMC_BOOT_SELECT agreeing with EMMC_BOOT_PARTITIONS."""
     if text is None:
-        return [f"{bname}/boot.config: missing (EMMC_BOOT_PARTITIONS, SPI_NOR, SD_SLOT "
-                f"= yes|no|unknown; EMMC_BOOT_SELECT = switch|boot-operation|none|unknown; "
-                f"EMMC = socket|soldered|none|unknown)"]
+        return [f"{bname}/boot.config: missing (EMMC_BOOT_PARTITIONS, SD_SLOT "
+                f"= yes|no|unknown; SPI_NOR = yes|no|strap|unknown; "
+                f"EMMC_BOOT_SELECT = switch|boot-operation|none|unknown; "
+                f"EMMC = socket|soldered|none|strap|unknown)"]
     out: list[str] = []
     seen: dict[str, str] = {}
     for n, raw in enumerate(text.splitlines(), 1):
@@ -242,6 +246,10 @@ BOOT_CONFIG_CASES = [
     ("EMMC_BOOT_SELECT absent", "EMMC_BOOT_PARTITIONS=yes\nSPI_NOR=no\n" + _MEDIA, "EMMC_BOOT_SELECT not set"),
     ("bad value", "EMMC_BOOT_PARTITIONS=maybe\n" + _UA + "SPI_NOR=no\n" + _MEDIA, "want one of"),
     ("EMMC is not yes/no", "EMMC_BOOT_PARTITIONS=no\n" + _UA + "SPI_NOR=no\nSD_SLOT=yes\nEMMC=yes\n",
+     "want one of"),
+    ("valid strap, NOR or eMMC per unit", "EMMC_BOOT_PARTITIONS=yes\nEMMC_BOOT_SELECT=switch\nSPI_NOR=strap\n"
+     "SD_SLOT=yes\nEMMC=strap\n", None),
+    ("SD_SLOT has no strap", "EMMC_BOOT_PARTITIONS=no\n" + _UA + "SPI_NOR=no\nSD_SLOT=strap\nEMMC=none\n",
      "want one of"),
     ("a method on a user-area ROM", "EMMC_BOOT_PARTITIONS=no\nEMMC_BOOT_SELECT=switch\nSPI_NOR=no\n" + _MEDIA,
      "EMMC_BOOT_SELECT=switch with EMMC_BOOT_PARTITIONS=no"),

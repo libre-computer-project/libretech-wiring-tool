@@ -62,8 +62,10 @@ storage); `none` goes with `EMMC_BOOT_PARTITIONS=no`; `unknown` means not read
 from the ROM or measured, and a tool then writes no bootloader to a boot
 partition. `SPI_NOR=yes`
 means the board has SPI NOR, which holds its bootloader; `no` means none is
-fitted; `unknown` means it varies by build or is not shown, and is treated as
-`no`. On a board with no SPI NOR, a tool that writes a whole OS image with no
+fitted; `strap` means the design fits it per unit, a boot strap choosing what
+the BootROM boots (a unit may have SPI NOR, an eMMC, or both), so a tool offers
+what the board may have and asks each unit what it has; `unknown` means not
+shown, and is treated as `no`. On a board with no SPI NOR, a tool that writes a whole OS image with no
 bootloader in it to an SD card, or to an eMMC whose boot partitions the BootROM
 does not boot, checks that the bootloader fits before the first partition and
 writes it there, or warns that the board will not boot. An SD card has no boot
@@ -74,8 +76,9 @@ tool still offers an SD card, and says that the slot is not documented (on a
 compute module, that it is the carrier's). `EMMC=socket` means an eMMC module
 socket, so the eMMC can be taken off and written in a USB reader; `soldered`
 means an eMMC soldered on the board (on a compute module, on the module);
-`none` means no eMMC; `unknown` means it varies by build or is not shown, and a
-tool never offers it as a module to write in a USB reader. For a board with no
+`none` means no eMMC; `strap` means an eMMC soldered per unit, as `SPI_NOR=strap`;
+`unknown` means not shown. A tool never offers a `strap` or `unknown` eMMC as a
+module to write in a USB reader. For a board with no
 `boot.config`, each key is `unknown`, under the same rules, unless the tool has
 another source for that board, which it names. The Libre Computer app has two:
 the board's storage keywords on libre.computer give `SD_SLOT` and `EMMC` (`yes`
