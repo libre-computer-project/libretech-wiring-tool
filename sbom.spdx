@@ -347,7 +347,6 @@ Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-0cde0c46124b69ab082a02756d82422
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-565d61bd41f8e2dcab679c133aa1c7af
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-aa17c4fab38021147ed7876a184d7762
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-186d40915114d0b089d3260a186033b3
-Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-303eeddcc7dc66e353321649e80be072
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-2d883f43e38e42d7188b5ad0df16e326
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-9e624671ec39ea80dfa319228beffa07
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-74133b616bbc325b27eb4f64b6615d9e
@@ -3053,14 +3052,6 @@ LicenseInfoInFile: MIT
 LicenseInfoInFile: MIT
 FileCopyrightText: <text>SPDX-FileCopyrightText: 2021-2026 Libre Computer Project contributors
 Copyright (c) Libre Computer Project</text>
-
-FileName: ./libre-computer/roc-rk3399-pc/dt/reboot-maskrom.dts
-SPDXID: SPDXRef-303eeddcc7dc66e353321649e80be072
-FileChecksum: SHA1: 54ff348db2808f63e46499a64467ae062144f026
-LicenseConcluded: NOASSERTION
-LicenseInfoInFile: GPL-2.0-or-later
-LicenseInfoInFile: MIT
-FileCopyrightText: <text>Copyright (c) 2026 Da Xue <da@libre.computer></text>
 
 FileName: ./libre-computer/roc-rk3399-pc/gpio.map
 SPDXID: SPDXRef-2d883f43e38e42d7188b5ad0df16e326
