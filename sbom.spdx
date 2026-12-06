@@ -205,7 +205,6 @@ Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-02b9def20e18e0beae64ced69d15b14
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-7e045d7e3b7a3550dba39e5457f74583
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-6cb884f32c07ecb95aa33bc248bcee2d
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-d0cad5930ce470e20cece5c7948b6ed7
-Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-4144aba15cbf07fb9a12a4a3a5a4c298
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-b3fa4bee6923ea2f1d6dd00de4c17291
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-fba2391915035199bb409ba66a17048d
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-108b2c5ccaacc2cf7e0ce98df197e6de
@@ -1908,14 +1907,6 @@ Copyright (c) Libre Computer Project</text>
 FileName: ./libre-computer/aml-s905d3-cc/dt/npu-turbo.dts
 SPDXID: SPDXRef-d0cad5930ce470e20cece5c7948b6ed7
 FileChecksum: SHA1: a7cc3e00c75ea4fab962d949fa91da204cc1cc0c
-LicenseConcluded: NOASSERTION
-LicenseInfoInFile: GPL-2.0-or-later
-LicenseInfoInFile: MIT
-FileCopyrightText: <text>Copyright (c) 2026 Da Xue <da@libre.computer></text>
-
-FileName: ./libre-computer/aml-s905d3-cc/dt/reboot-maskrom.dts
-SPDXID: SPDXRef-4144aba15cbf07fb9a12a4a3a5a4c298
-FileChecksum: SHA1: 2eda63ab1d0669574156e2f1b77686319b9c3b58
 LicenseConcluded: NOASSERTION
 LicenseInfoInFile: GPL-2.0-or-later
 LicenseInfoInFile: MIT
