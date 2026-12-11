@@ -18,7 +18,9 @@ stdenv.mkDerivation {
     make install PREFIX=$out/share/libretech-wiring-tool
     mkdir -p $out/bin
     for t in lgpio ldto; do
-      makeWrapper $out/share/libretech-wiring-tool/$t $out/bin/$t --prefix PATH : ${lib.makeBinPath [
+      # LWT_CALLER_PATH keeps the caller's PATH for what ldto starts on the user's behalf ($EDITOR).
+      makeWrapper $out/share/libretech-wiring-tool/$t $out/bin/$t \
+        --run 'export LWT_CALLER_PATH="$PATH"' --prefix PATH : ${lib.makeBinPath [
         libgpiod dtc python3 coreutils gnugrep gnused gawk findutils util-linux diffutils ]}
     done
     runHook postInstall

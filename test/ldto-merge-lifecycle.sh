@@ -524,6 +524,15 @@ chmod +x "$S/shim/sync"
 PATH="$S/shim:$PATH" run merge pwm-e
 check "interrupted after the rename: says the override was replaced" says "was already replaced by the new file"
 check "...and the write is recorded for this boot" bash -c "grep -q '^merged=.*pwm-e' '$S/run/ldto/written'"
+# the editor runs on the caller's PATH (LWT_CALLER_PATH), not the wrapper's
+mkdir -p "$S/wrapbin"
+printf '#!/bin/sh\nexit 0\n' > "$S/wrapbin/lastlog2"
+chmod +x "$S/wrapbin/lastlog2"
+LWT_CALLER_PATH="$PATH" PATH="$S/wrapbin:$PATH" EDITOR="! command -v lastlog2 >/dev/null || sed -i s/Computer/LEAK/" run edit
+check "the editor does not see the wrapper's PATH" says "no changes; override unchanged"
+PATH="$S/wrapbin:$PATH" EDITOR="! command -v lastlog2 >/dev/null || sed -i s/Computer/LEAK/" run edit
+check "...control: without LWT_CALLER_PATH it does" rc_is 0
+check "...and that edit landed" bash -c "fdtget -ts '$OVR' / model | grep -q LEAK"
 # the editor gets Ctrl-C with its default effect (not ignored)
 EDITOR="grep -q '^SigIgn:.*0000000000000000\$' /proc/\$\$/status" run edit
 check "the editor's INT/TERM are not ignored" says "no changes; override unchanged"

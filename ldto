@@ -2241,8 +2241,13 @@ LDTO_edit()
 	# then saved must not be thrown away) -- a no-op handler, not SIG_IGN,
 	# so the editor still gets the signals with their default effect.
 	trap : INT TERM HUP
-	local erc=0
-	sh -c "${EDITOR:-vim} \"\$1\"" ldto-edit "$dts" 9>&- || erc=$?
+	local erc=0 shbin
+	# The editor runs on the caller's PATH, not the one a packaging wrapper
+	# prefixed for ldto's own tools (LWT_CALLER_PATH, set by the Nix wrapper):
+	# a shell opened from the editor must not find the wrapper's closure
+	# tools (util-linux's lastlog2/lslogins, python3) ahead of the system's.
+	shbin=$(command -v sh)
+	PATH="${LWT_CALLER_PATH-$PATH}" "$shbin" -c "${EDITOR:-vim} \"\$1\"" ldto-edit "$dts" 9>&- || erc=$?
 	trap LDTO_onSignal INT TERM HUP
 	[ "$erc" -eq 0 ] || {
 		echo "WARNING: edit aborted — editor failed; override unchanged" >&2
