@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+/*
+ * Copyright (c) 2026 Da Xue <da@libre.computer>
+ * Author: Da Xue <da@libre.computer>
+ */
+/*
+ * Summary: I2S1 as its own sound card, "H5 I2S1 beacon" (card id beacon), a beacon sideband port
+ *
+ * Requires: i2s-1
+ *
+ * Resource-requires: bus:i2s1
+ *
+ * Notes:
+ *   The pins are i2s-1's (7J1.12 BCLK, 7J1.35 LRCK, 7J1.38 DIN, 7J1.40 DOUT).
+ *   The card is separate from the analog codec and HDMI cards, so access
+ *   rules can be set per card. ALSA takes the card id from the last word of
+ *   the name, so the id is "beacon". I2S1 is bit and frame clock master,
+ *   standard I2S, MCLK at 256 fs. The codec is a stub (linux,spdif-dit),
+ *   so the card plays only. A real sideband device replaces the stub.
+ */
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "libre-computer,all-h3-cc-h3",
+		"libretech,all-h3-cc-h3",
+		"libre-computer,all-h3-cc-h5",
+		"libretech,all-h3-cc-h5",
+		"allwinner,sun8i-h3",
+		"allwinner,sun50i-h5";
+
+	fragment@0 {
+		target-path = "/";
+		__overlay__ {
+			beacon-i2s1-sound {
+				compatible = "simple-audio-card";
+				simple-audio-card,name = "H5 I2S1 beacon";
+				simple-audio-card,format = "i2s";
+				simple-audio-card,mclk-fs = <256>;
+				simple-audio-card,bitclock-master = <&beacon_i2s1_cpu>;
+				simple-audio-card,frame-master = <&beacon_i2s1_cpu>;
+
+				beacon_i2s1_cpu: simple-audio-card,cpu {
+					sound-dai = <&i2s1>;
+				};
+
+				simple-audio-card,codec {
+					sound-dai = <&beacon_i2s1_stub>;
+				};
+			};
+
+			beacon_i2s1_stub: beacon-i2s1-stub {
+				#sound-dai-cells = <0>;
+				compatible = "linux,spdif-dit";
+			};
+		};
+	};
+};
