@@ -15,7 +15,10 @@
  *   The card is separate from the analog codec and HDMI cards, so access
  *   rules can be set per card. ALSA takes the card id from the last word of
  *   the name, so the id is "beacon". I2S1 is bit and frame clock master,
- *   standard I2S, MCLK at 256 fs. The codec is a stub (linux,spdif-dit),
+ *   standard I2S, MCLK at 128 fs: the module clock is 24.576 MHz (22.5792
+ *   for the 44.1 kHz family) and MCLK cannot run faster, so 128 fs is the
+ *   ratio that reaches 176.4 and 192 kHz. No MCLK pin is on the header, so
+ *   the ratio only sets the divider. The codec is a stub (linux,spdif-dit),
  *   so the card plays only. A real sideband device replaces the stub.
  */
 /dts-v1/;
@@ -36,7 +39,7 @@
 				compatible = "simple-audio-card";
 				simple-audio-card,name = "H5 I2S1 beacon";
 				simple-audio-card,format = "i2s";
-				simple-audio-card,mclk-fs = <256>;
+				simple-audio-card,mclk-fs = <128>;
 				simple-audio-card,bitclock-master = <&beacon_i2s1_cpu>;
 				simple-audio-card,frame-master = <&beacon_i2s1_cpu>;
 
