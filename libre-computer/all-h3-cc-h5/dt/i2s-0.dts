@@ -24,14 +24,17 @@
 		"allwinner,sun50i-h5";
 
 	/*
-	 * Mainline sunxi-h3-h5.dtsi defines no I2S pin group, so the overlay
-	 * carries its own: PA18..PA21 = SYNC, CLK, DOUT, DIN on mux "i2s0" in
-	 * both pinctrl-sun8i-h3.c and pinctrl-sun50i-h5.c.
+	 * The overlay carries its own pin group, PA18..PA21 = SYNC, CLK, DOUT,
+	 * DIN on mux "i2s0" in both pinctrl-sun8i-h3.c and pinctrl-sun50i-h5.c,
+	 * so it applies on a base with or without one. The node has its own
+	 * name and no label: a base that defines i2s0_pins / i2s0-pins would
+	 * otherwise collide, and the kernel refuses an overlay whose
+	 * __symbols__ repeat a base label (-EINVAL).
 	 */
 	fragment@0 {
 		target = <&pio>;
 		__overlay__ {
-			i2s0_pins: i2s0-pins {
+			i2s0-lwt-pins {
 				pins = "PA18", "PA19", "PA20", "PA21";
 				function = "i2s0";
 			};
@@ -42,7 +45,7 @@
 		target = <&i2s0>;
 		__overlay__ {
 			pinctrl-names = "default";
-			pinctrl-0 = <&i2s0_pins>;
+			pinctrl-0 = <&{/fragment@0/__overlay__/i2s0-lwt-pins}>;
 			status = "okay";
 		};
 	};
