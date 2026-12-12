@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+/*
+ * Copyright (c) 2026 Da Xue <da@libre.computer>
+ * Author: Da Xue <da@libre.computer>
+ */
+/*
+ * Summary: I2S0 as its own sound card, "RK3399 I2S0 beacon" (card id beacon), a beacon sideband port
+ *
+ * Resource-requires: bus:i2s0
+ *
+ * Pins (Header.Pin  Name  Pad  Ref — cross-ref gpio.map):
+ *   J15.12   GPIO3_D7      AH1     I2S0_SDO0
+ *   J15.13   GPIO3_D3      Y7    I2S0_SDI0
+ *   J15.14   GPIO3_D0      AG3     I2S0_CLK
+ *   J20.1    GPIO3_D2      AJ2     I2S0_LRCK_TX
+ *   J20.2    GPIO4_A0      AC7     I2S_CLK_0
+ *
+ * Notes:
+ *   I2S0 (ff880000) reaches the GPIO connectors; the board DT's
+ *   i2s0_8ch_bus muxes the pins above. The board DT already enables i2s0 with no card on it, so its two PL330 channels
+ *   (dmac_bus 0/1) are held at boot whether or not this overlay is applied:
+ *   the overlay adds a card and takes no new DMA channel. The card is
+ *   separate from the HDMI-DP and SPDIF cards, so access rules can be set
+ *   per card. ALSA takes the card id from the last word of the name, so the
+ *   id is "beacon". I2S0 is bit and frame clock master, standard I2S, MCLK
+ *   at 256 fs. The codec is a stub (linux,spdif-dit), so the card plays
+ *   only. A real sideband device replaces the stub.
+ */
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "libre-computer,roc-rk3399-pc",
+		"libretech,roc-rk3399-pc",
+		"rockchip,rk3399";
+
+	fragment@0 {
+		target-path = "/";
+		__overlay__ {
+			beacon-i2s0-sound {
+				compatible = "simple-audio-card";
+				simple-audio-card,name = "RK3399 I2S0 beacon";
+				simple-audio-card,format = "i2s";
+				simple-audio-card,mclk-fs = <256>;
+				simple-audio-card,bitclock-master = <&beacon_i2s0_cpu>;
+				simple-audio-card,frame-master = <&beacon_i2s0_cpu>;
+
+				beacon_i2s0_cpu: simple-audio-card,cpu {
+					sound-dai = <&i2s0>;
+				};
+
+				simple-audio-card,codec {
+					sound-dai = <&beacon_i2s0_stub>;
+				};
+			};
+
+			beacon_i2s0_stub: beacon-i2s0-stub {
+				#sound-dai-cells = <0>;
+				compatible = "linux,spdif-dit";
+			};
+		};
+	};
+};
