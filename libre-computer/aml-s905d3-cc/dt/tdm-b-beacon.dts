@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+/*
+ * Copyright (c) 2026 Da Xue <da@libre.computer>
+ * Author: Da Xue <da@libre.computer>
+ */
+/*
+ * Summary: TDM_B as its own sound card, "S905D3 TDM_B beacon" (card id beacon), a beacon sideband port
+ *
+ * Resource-provides: bus:tdmif_b
+ *
+ * Notes:
+ *   TDM_B leaves the board's LC-SOLITUDE card: its dai-link-7 is disabled
+ *   there, and TDMOUT_B, TDMIN_B and their routes are taken out of that
+ *   card's aux devices and routing. The new card plays through the spare
+ *   FRDDR_D and captures through the spare TODDR_D, so the board card keeps
+ *   FRDDR/TODDR A-C. ALSA takes the card id from the last word of the name,
+ *   so the id is "beacon".
+ *
+ *   Standard I2S, two slots, TDM_B bit and frame clock master, MCLK at
+ *   256 fs. The codecs are stubs (linux,spdif-dit to play, linux,spdif-dir
+ *   to capture). No pinctrl: nothing reaches the 40-pin header, and capture
+ *   reads TDMOUT_B through TDMIN_B's internal loopback. Route it with
+ *   amixer -c beacon: "FRDDR_D SRC 1 EN Switch" on, "FRDDR_D SINK 1 SEL"
+ *   "OUT 1", "TDMOUT_B SRC SEL" "IN 3", "TDMIN_B SRC SEL" "IN 14",
+ *   "TODDR_D SRC SEL" "IN 1".
+ *
+ *   Needs a kernel whose meson card skips disabled link nodes (ASoC:
+ *   meson: card-utils: skip disabled link and codec nodes). Applied at
+ *   boot (`ldto merge`) it needs nothing more. At runtime, unbind the board
+ *   card ("sound" in /sys/bus/platform/drivers/axg-sound-card/) BEFORE
+ *   `ldto enable` and bind it after: a beacon card that probes while the
+ *   board card still holds TDM_B fails to bind, and the next unbind of the
+ *   board card then oopses in the ASoC core (6.18).
+ */
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "libre-computer,aml-s905d3-cc",
+		"libretech,aml-s905d3-cc",
+		"libre-computer,aml-s905d3-cc-v01",
+		"libretech,aml-s905d3-cc-v01",
+		"amlogic,s905d3",
+		"amlogic,sm1";
+
+	fragment@0 {
+		target-path = "/sound";
+
+		__overlay__ {
+			audio-aux-devs = <&tdmout_a>, <&tdmout_c>,
+					 <&tdmin_a>, <&tdmin_c>,
+					 <&dioo2133>;
+			audio-routing = "TDMOUT_A IN 0", "FRDDR_A OUT 0",
+					"TDMOUT_A IN 1", "FRDDR_B OUT 0",
+					"TDMOUT_A IN 2", "FRDDR_C OUT 0",
+					"TDM_A Playback", "TDMOUT_A OUT",
+					"TDMOUT_C IN 0", "FRDDR_A OUT 2",
+					"TDMOUT_C IN 1", "FRDDR_B OUT 2",
+					"TDMOUT_C IN 2", "FRDDR_C OUT 2",
+					"TDM_C Playback", "TDMOUT_C OUT",
+					"TDMIN_A IN 0", "TDM_A Capture",
+					"TDMIN_C IN 0", "TDM_A Capture",
+					"TDMIN_A IN 13", "TDM_A Loopback",
+					"TDMIN_C IN 13", "TDM_A Loopback",
+					"TDMIN_A IN 2", "TDM_C Capture",
+					"TDMIN_C IN 2", "TDM_C Capture",
+					"TDMIN_A IN 15", "TDM_C Loopback",
+					"TDMIN_C IN 15", "TDM_C Loopback",
+					"TODDR_A IN 0", "TDMIN_A OUT",
+					"TODDR_B IN 0", "TDMIN_A OUT",
+					"TODDR_C IN 0", "TDMIN_A OUT",
+					"TODDR_A IN 2", "TDMIN_C OUT",
+					"TODDR_B IN 2", "TDMIN_C OUT",
+					"TODDR_C IN 2", "TDMIN_C OUT",
+					"Lineout", "ACODEC LOLP",
+					"Lineout", "ACODEC LORP";
+
+			dai-link-7 {
+				status = "disabled";
+			};
+		};
+	};
+
+	fragment@1 {
+		target = <&frddr_d>;
+
+		__overlay__ {
+			status = "okay";
+		};
+	};
+
+	fragment@2 {
+		target = <&toddr_d>;
+
+		__overlay__ {
+			status = "okay";
+		};
+	};
+
+	fragment@3 {
+		target-path = "/";
+
+		__overlay__ {
+			beacon-tdmb-sound {
+				compatible = "amlogic,axg-sound-card";
+				model = "S905D3 TDM_B beacon";
+				audio-aux-devs = <&tdmout_b>, <&tdmin_b>;
+				audio-routing = "TDMOUT_B IN 3", "FRDDR_D OUT 1",
+						"TDM_B Playback", "TDMOUT_B OUT",
+						"TDMIN_B IN 1", "TDM_B Capture",
+						"TDMIN_B IN 14", "TDM_B Loopback",
+						"TODDR_D IN 1", "TDMIN_B OUT";
+
+				dai-link-0 {
+					sound-dai = <&frddr_d>;
+				};
+
+				dai-link-1 {
+					sound-dai = <&toddr_d>;
+				};
+
+				dai-link-2 {
+					sound-dai = <&tdmif_b>;
+					dai-format = "i2s";
+					dai-tdm-slot-tx-mask-0 = <1 1>;
+					dai-tdm-slot-rx-mask-0 = <1 1>;
+					mclk-fs = <256>;
+
+					codec-0 {
+						sound-dai = <&beacon_tdmb_dit>;
+					};
+
+					codec-1 {
+						sound-dai = <&beacon_tdmb_dir>;
+					};
+				};
+			};
+
+			beacon_tdmb_dit: beacon-tdmb-dit {
+				#sound-dai-cells = <0>;
+				compatible = "linux,spdif-dit";
+			};
+
+			beacon_tdmb_dir: beacon-tdmb-dir {
+				#sound-dai-cells = <0>;
+				compatible = "linux,spdif-dir";
+			};
+		};
+	};
+};
