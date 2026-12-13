@@ -29,8 +29,9 @@
  *   boot (`ldto merge`) it needs nothing more. At runtime, unbind the board
  *   card ("sound" in /sys/bus/platform/drivers/axg-sound-card/) BEFORE
  *   `ldto enable` and bind it after: a beacon card that probes while the
- *   board card still holds TDM_B fails to bind, and the next unbind of the
- *   board card then oopses in the ASoC core (6.18).
+ *   board card still holds TDM_B and its aux devices is refused and stays
+ *   unbound. (Kernels without "ASoC: core: refuse an aux device another
+ *   card already holds" oops at the board card's next unbind instead.)
  */
 /dts-v1/;
 /plugin/;
