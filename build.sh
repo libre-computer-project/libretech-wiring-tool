@@ -38,7 +38,7 @@ libretech-wiring-tool ($version) unstable; urgency=medium
 
   * Build $commit
 
- -- Da Xue <da@libre.computer>  $dateutc
+ -- Libre Computer Engineering <engineering@libre.computer>  $dateutc
 EOF
 
 dpkg-buildpackage -uc -us --build=all

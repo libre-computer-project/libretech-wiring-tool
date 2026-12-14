@@ -36,7 +36,7 @@ cp "$PKG_ROOT/packaging/arch/PKGBUILD" "$T/"
 mkdir -p "$out"
 log "building libre-computer-gpio, libre-computer-dtoverlay $version"
 (cd "$T" && LC_VERSION=$version BUILDDIR=$T/b PKGDEST=$T/pkg PKGEXT=.pkg.tar.zst SRCDEST=$T \
-  PACKAGER='autobuild <autobuild@deb.libre.computer>' makepkg --nodeps --noconfirm --force >"$T/makepkg.log" 2>&1) ||
+  PACKAGER='Libre Computer Engineering <engineering@libre.computer>' makepkg --nodeps --noconfirm --force >"$T/makepkg.log" 2>&1) ||
   { tail -20 "$T/makepkg.log" >&2; die "makepkg failed"; }
 for p in "${PACKAGES[@]}"; do
   f=$(find "$T/pkg" -maxdepth 1 -name "$p-$version-1-any.pkg.tar.zst")
