@@ -37,6 +37,51 @@ fail=0
 OUT=
 RC=0
 
+# U-Boot's per-boot DT fix-ups and its record of them (U-Boot
+# boot/fdt_fixup_record.c): a changed /memory and CMA size, an added CMA reg
+# and bad-DRAM node, added root and /chosen values, and the simplefb rename of
+# framebuffer-hdmi. UBOOT_RECORD=none plays a U-Boot older than the record,
+# =incomplete one that could not record everything.
+UBOOT_RECORD=full
+FB_NEW=/chosen/framebuffer@7f800000
+uboot_fixups() {
+	local f=$1 v p
+	local -a list=()
+	orig() { fdtput -t bx "$f" /chosen/u-boot,fixups-orig "${#list[@]}" $1; }
+	fdtput -c "$f" /chosen/u-boot,fixups-orig
+	v=$(fdtget -t bx "$f" /memory@0 reg); orig "$v"; list+=("~/memory@0:reg")
+	fdtput -tx "$f" /memory@0 reg 0 0 0 7e000000
+	v=$(fdtget -t bx "$f" /reserved-memory/linux,cma size); orig "$v"; list+=("~/reserved-memory/linux,cma:size")
+	fdtput -tx "$f" /reserved-memory/linux,cma size 0 1d800000
+	fdtput -tx "$f" /reserved-memory/linux,cma reg 0 9b000000 0 1d800000
+	list+=("+/reserved-memory/linux,cma:reg")
+	fdtput -c "$f" /reserved-memory/bad-dram@7e000000
+	fdtput -tx "$f" /reserved-memory/bad-dram@7e000000 reg 0 7e000000 0 100000
+	fdtput -t bx "$f" /reserved-memory/bad-dram@7e000000 no-map
+	list+=("+/reserved-memory/bad-dram@7e000000")
+	fdtput -ts "$f" / serial-number 82c000011400470478e4471c242f058f; list+=("+/:serial-number")
+	fdtput -tx "$f" /chosen smbios3-entrypoint 0 bdf00000; list+=("+/chosen:smbios3-entrypoint")
+	if fdtget -l "$f" /chosen | grep -qx framebuffer-hdmi; then
+		fdtput -c "$f" "$FB_NEW"
+		fdtput -ts "$f" "$FB_NEW" status okay
+		fdtput -tx "$f" "$FB_NEW" reg 0 7f800000 0 800000
+		list+=("+$FB_NEW" "-/chosen/framebuffer-hdmi")
+		for p in $(fdtget -p "$f" /chosen/framebuffer-hdmi); do
+			v=$(fdtget -t bx "$f" /chosen/framebuffer-hdmi "$p"); orig "$v"
+			list+=("-/chosen/framebuffer-hdmi:$p")
+		done
+		fdtput -r "$f" /chosen/framebuffer-hdmi
+	fi
+	if [ "$UBOOT_RECORD" = incomplete ]; then
+		list+=("!incomplete")
+	fi
+	if [ "$UBOOT_RECORD" = none ]; then
+		fdtput -r "$f" /chosen/u-boot,fixups-orig
+	else
+		fdtput -ts -- "$f" /chosen u-boot,fixups "${list[@]}"
+	fi
+}
+
 # boot: U-Boot loads the override if present, else its built-in DT.
 # boot ignore-override: a bootloader that does not read the override.
 boot() {
@@ -46,6 +91,7 @@ boot() {
 	fi
 	mkdir -p "$S/sys/firmware" "$S/proc/sys/kernel/random"
 	cp -f "$src" "$S/sys/firmware/fdt"
+	uboot_fixups "$S/sys/firmware/fdt"
 	fdtput -p -ts "$S/sys/firmware/fdt" /chosen u-boot,version "2026.07-test"
 	fdtput -p -tx "$S/sys/firmware/fdt" /chosen kaslr-seed 12345678 9abcdef0
 	fdtput -p -tx "$S/sys/firmware/fdt" /chosen linux,elfcorehdr 0 1000
@@ -94,6 +140,23 @@ check "base kind names the U-Boot version" [ "$(chosen libretech,ldto-base)" = "
 check "per-boot kaslr-seed not frozen into the override" bash -c "! fdtget '$OVR' /chosen kaslr-seed >/dev/null 2>&1"
 check "per-boot u-boot,version not frozen into the override" bash -c "! fdtget '$OVR' /chosen u-boot,version >/dev/null 2>&1"
 check "kexec linux,elfcorehdr not frozen into the override" bash -c "! fdtget '$OVR' /chosen linux,elfcorehdr >/dev/null 2>&1"
+check "merge says it undid U-Boot's fix-ups" says "U-Boot DT fix-ups undone: "
+check "...and none failed" bash -c "! printf '%s' \"\$1\" | grep -q 'could not be undone'" _ "$OUT"
+same_prop() { [ "$(fdtget -t bx "$OVR" "$1" "$2" 2>&1)" = "$(fdtget -t bx "$BASE" "$1" "$2" 2>&1)" ]; }
+absent_prop() { ! fdtget "$OVR" "$1" "$2" >/dev/null 2>&1; }
+absent_node() { ! fdtget -l "$OVR" "$1" >/dev/null 2>&1; }
+check "U-Boot's changed /memory reg is the built-in DT's again" same_prop /memory@0 reg
+check "U-Boot's changed CMA size is the built-in DT's again" same_prop /reserved-memory/linux,cma size
+check "U-Boot's added CMA reg is not frozen" absent_prop /reserved-memory/linux,cma reg
+check "U-Boot's added bad-DRAM node is not frozen" absent_node /reserved-memory/bad-dram@7e000000
+check "U-Boot's added serial-number is not frozen" absent_prop / serial-number
+check "U-Boot's added smbios3-entrypoint is not frozen" absent_prop /chosen smbios3-entrypoint
+check "the renamed framebuffer is not frozen" absent_node "$FB_NEW"
+check "framebuffer-hdmi is back with its status" same_prop /chosen/framebuffer-hdmi status
+check "...its compatible" same_prop /chosen/framebuffer-hdmi compatible
+check "...and the same properties" [ "$(fdtget -p "$OVR" /chosen/framebuffer-hdmi | sort)" = "$(fdtget -p "$BASE" /chosen/framebuffer-hdmi | sort)" ]
+check "U-Boot's record is not frozen" absent_prop /chosen u-boot,fixups
+check "...nor its saved values" absent_node /chosen/u-boot,fixups-orig
 check "merged, not rebooted: pending-merge" state_is pending-merge
 run merge spi-cc-1cs-ili9341
 check "re-merge: nothing to do" says "nothing to do"
@@ -519,7 +582,7 @@ EDITOR="kill -INT \$PPID; sed -i s/LIBRE/LiBRE/" run edit
 check "SIGINT during the editor: the saved edit is installed" bash -c "fdtget -ts '$OVR' / model | grep -q LiBRE"
 # interrupted right after the rename: says so and records the write
 mkdir -p "$S/shim"
-printf '#!/bin/sh\nif [ -d "$1" ]; then kill -INT $PPID; sleep 1; fi\nexit 0\n' > "$S/shim/sync"
+printf '#!/bin/sh\nfor a; do if [ -d "$a" ]; then kill -INT $PPID; sleep 1; fi; done\nexit 0\n' > "$S/shim/sync"
 chmod +x "$S/shim/sync"
 PATH="$S/shim:$PATH" run merge pwm-e
 check "interrupted after the rename: says the override was replaced" says "was already replaced by the new file"
@@ -628,6 +691,28 @@ run status
 check "a kernel package replaced the merged /aliases override: replaced" state_is replaced
 check "...and status names the overlay to merge again" says "not in it: test-alias-rtc -- merge them again"
 rm -rf "$CFG"
+
+# --- U-Boot's fix-up record missing or incomplete: warn, merge anyway ----
+rm -f "$OVR"
+UBOOT_RECORD=none
+boot
+run merge pwm-a
+check "a U-Boot with no fix-up record: merge goes on" rc_is 0
+check "...and warns that this boot's values are frozen" says "left no record of its DT fix-ups"
+rm -f "$OVR"
+UBOOT_RECORD=incomplete
+boot
+run merge pwm-a
+check "an incomplete fix-up record: merge goes on" rc_is 0
+check "...warns that some values are frozen" says "could not record all of its DT fix-ups"
+check "...and still undoes what was recorded" absent_node "$FB_NEW"
+UBOOT_RECORD=full
+rm -f "$OVR"
+boot
+cp -f "$S/sys/firmware/fdt" "$OVR"
+run merge --force pwm-e
+check "a hand-saved override carrying U-Boot's fix-ups: warned" says "carries U-Boot's DT fix-ups"
+rm -f "$OVR"
 
 echo "ldto merge lifecycle: $pass pass, $fail fail"
 [ "$fail" -eq 0 ]

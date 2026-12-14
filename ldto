@@ -1247,7 +1247,11 @@ LDTO_installDTB()
 		return 1
 	fi
 	LDTO_STAGED=
-	sync "$dir" 2>/dev/null || sync
+	# The renamed file too, not only the directory: vfat writes the new
+	# entry with cluster 0 and size 0 and fills them in when the file's
+	# inode is written back, so a power cut after fsync(dir) alone left a
+	# 0-byte override (H5, 2026-12-14).
+	sync "$dst" "$dir" 2>/dev/null || sync
 	if ! cmp -s "$src" "$dst"; then
 		LDTO_ESP_PHASE=failed
 		echo "WARNING: $dst does not read back identical after the rename -- do not reboot; run 'ldto reset' or check the boot medium" >&2
@@ -1272,7 +1276,7 @@ LDTO_PROP_UBOOT=libretech,ldto-u-boot   # u-boot,version whose built-in DT the o
 LDTO_PROP_BOOT=libretech,ldto-boot-id   # boot_id of the boot that wrote the override
 # Per-boot values the bootloader and EFI stub write into /chosen; merged
 # onto /sys/firmware/fdt they would be frozen into the override.
-LDTO_VOLATILE_CHOSEN=(kaslr-seed rng-seed linux,initrd-start linux,initrd-end
+LDTO_VOLATILE_CHOSEN=(bootargs kaslr-seed rng-seed linux,initrd-start linux,initrd-end
 	u-boot,version linux,uefi-system-table linux,uefi-mmap-start
 	linux,uefi-mmap-size linux,uefi-mmap-desc-size linux,uefi-mmap-desc-ver
 	linux,uefi-secure-boot linux,elfcorehdr linux,usable-memory-range
@@ -1289,6 +1293,99 @@ LDTO_dtbComputeId()
 	fdtput -d "$t" /chosen "$LDTO_PROP_ID" 2>/dev/null || true
 	dtc -q -I dtb -O dts "$t" 2>/dev/null | sha256sum | cut -c1-64
 	rm -f "$t"
+}
+
+# U-Boot's record of what it changed in the DT this boot (U-Boot
+# boot/fdt_fixup_record.c): /chosen/u-boot,fixups lists "+<path>[:<prop>]"
+# added, "~<path>:<prop>" changed, "-<path>[:<prop>]" removed (a removed node
+# with each of its properties and subnodes), "!incomplete" last when U-Boot
+# could not record everything; /chosen/u-boot,fixups-orig/<n> holds the value
+# entry n replaced. No node or property name holds ':' or a space.
+LDTO_PROP_FIXUPS=u-boot,fixups
+LDTO_NODE_FIXUPS_ORIG=/chosen/u-boot,fixups-orig
+
+# Put DTB $1 back to the DT U-Boot started from, using its record, and drop
+# the record. Without one (a U-Boot older than the record) the per-boot values
+# stay: warn, the merge goes on. Returns 0; each value it could not put back
+# is a warning naming it.
+LDTO_dtbUndoFixups()
+{
+	local f=$1 list e op path prop i n v undone=0
+	local -a ent bad=()
+
+	if ! list=$(fdtget -ts "$f" /chosen "$LDTO_PROP_FIXUPS" 2>/dev/null); then
+		echo "WARNING: this boot's U-Boot left no record of its DT fix-ups (it predates it); its /memory, reserved-memory, CMA and framebuffer values go into the merge as they are" >&2
+		return 0
+	fi
+	read -r -a ent <<< "$list"
+	n=${#ent[@]}
+	# Added: removed, last first. Changed: the value before U-Boot put back.
+	for ((i = n - 1; i >= 0; i--)); do
+		op=${ent[i]:0:1}
+		e=${ent[i]:1}
+		path=$e
+		prop=
+		if [[ $e == *:* ]]; then
+			path=${e%:*}
+			prop=${e##*:}
+		fi
+		case $op in
+		+)
+			# already gone (the EFI stub rewrote /chosen) is fine
+			if [ -n "$prop" ]; then
+				fdtget "$f" "$path" "$prop" >/dev/null 2>&1 || continue
+				fdtput -d "$f" "$path" "$prop" 2>/dev/null || { bad+=("${ent[i]}"); continue; }
+			else
+				fdtget -l "$f" "$path" >/dev/null 2>&1 || continue
+				fdtput -r "$f" "$path" 2>/dev/null || { bad+=("${ent[i]}"); continue; }
+			fi
+			;;
+		"~")
+			if v=$(fdtget -t bx "$f" "$LDTO_NODE_FIXUPS_ORIG" "$i" 2>/dev/null) &&
+					fdtput -t bx "$f" "$path" "$prop" $v 2>/dev/null; then
+				:
+			else
+				bad+=("${ent[i]}")
+				continue
+			fi
+			;;
+		*)
+			continue
+			;;
+		esac
+		undone=$((undone + 1))
+	done
+	# Removed: recreated in record order, a node before its contents.
+	for ((i = 0; i < n; i++)); do
+		op=${ent[i]:0:1}
+		e=${ent[i]:1}
+		case $op in
+		-)
+			if [[ $e == *:* ]]; then
+				if v=$(fdtget -t bx "$f" "$LDTO_NODE_FIXUPS_ORIG" "$i" 2>/dev/null) &&
+						fdtput -t bx "$f" "${e%:*}" "${e##*:}" $v 2>/dev/null; then
+					undone=$((undone + 1))
+				else
+					bad+=("${ent[i]}")
+				fi
+			elif fdtput -c "$f" "$e" 2>/dev/null; then
+				undone=$((undone + 1))
+			else
+				bad+=("${ent[i]}")
+			fi
+			;;
+		"!")
+			echo "WARNING: U-Boot could not record all of its DT fix-ups this boot (its console says which); those values go into the merge as they are" >&2
+			;;
+		esac
+	done
+	fdtput -d "$f" /chosen "$LDTO_PROP_FIXUPS" 2>/dev/null || true
+	fdtput -r "$f" "$LDTO_NODE_FIXUPS_ORIG" 2>/dev/null || true
+	if [ "${#bad[@]}" -gt 0 ]; then
+		echo "WARNING: ${#bad[@]} of U-Boot's DT fix-ups could not be undone and go into the merge as they are: ${bad[*]}" >&2
+	fi
+	echo "U-Boot DT fix-ups undone: $undone" >&2
+	return 0
 }
 
 # /chosen property of a DTB file as space-separated words ("" if absent).
@@ -2066,6 +2163,9 @@ LDTO_merge()
 			chain=1
 		fi
 		echo "Merge base: existing override $base_dtb" >&2
+		if fdtget "$override" /chosen "$LDTO_PROP_FIXUPS" >/dev/null 2>&1; then
+			echo "WARNING: the override carries U-Boot's DT fix-ups from the boot it was saved on (not written by ldto); 'ldto reset' and a reboot start a clean one" >&2
+		fi
 	elif [ "$dry_run" -eq 1 ] && [ ! -r "$PATH_OF_DT" ]; then
 		# Host-side dry-run (same as enable --dry-run): plan + conflicts ran;
 		# the chain check needs a base DTB. Still fail on a missing .dtbo.
@@ -2084,13 +2184,15 @@ LDTO_merge()
 		return 0
 	else
 		# No override: the next boot would use U-Boot's built-in DT, which
-		# Linux sees only as this boot's DT. Drop the per-boot /chosen
-		# values the bootloader and EFI stub put there, and any stale record.
+		# Linux sees only as this boot's DT. Undo what U-Boot changed in it
+		# this boot (its record), then drop the per-boot /chosen values the
+		# EFI stub put there, and any stale ldto record.
 		LDTO_checkFirmwareDT || return 1
 		base_tmp=$(mktemp /tmp/ldto-base.XXXXXX.dtb) || return 1
 		LDTO_CLEANUP+=("$base_tmp")
 		cp -f "$PATH_OF_DT" "$base_tmp"
 		uv=$(LDTO_dtbChosen "$PATH_OF_DT" u-boot,version)
+		LDTO_dtbUndoFixups "$base_tmp"
 		for p in "${LDTO_VOLATILE_CHOSEN[@]}" "$LDTO_PROP_ID" "$LDTO_PROP_MERGED" \
 				"$LDTO_PROP_BASE" "$LDTO_PROP_EDITED" "$LDTO_PROP_UBOOT" "$LDTO_PROP_BOOT"; do
 			fdtput -d "$base_tmp" /chosen "$p" 2>/dev/null || true
