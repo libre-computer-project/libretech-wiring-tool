@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+/*
+ * Copyright (c) 2026 Da Xue <da@libre.computer>
+ * Author: Da Xue <da@libre.computer>
+ */
+/*
+ * Summary: TDM_B as its own "beacon" sound card, 4 lanes x 8 slots of S32 up to 192 kHz, played through FRDDR_A
+ *
+ * Resource-provides: bus:tdmif_b
+ *
+ * Notes:
+ *   The full-rate form of tdm-b-beacon; use one or the other. Up to 32
+ *   channels, dsp_a, MCLK at 512 fs, TDM_B bit and frame clock master.
+ *
+ *   Playback takes FRDDR_A, whose FIFO is 512 bytes, from the board's
+ *   LC-SOLITUDE card. The spare FRDDR_D that tdm-b-beacon uses has 256 bytes,
+ *   which run dry at 32 channels and 192 kHz. The board card keeps FRDDR_B
+ *   and FRDDR_C, and its first playback device is gone: anything that plays
+ *   through FRDDR_A, the HDMI audio profile included, must use another one.
+ *
+ *   Bit-exact at 32 channels and 192 kHz also needs a kernel whose axg-fifo
+ *   refills the playback FIFO early ("ASoC: meson: axg-fifo: refill the
+ *   playback fifo earlier"). Without it a few samples in ten minutes are
+ *   old data, and no xrun is reported.
+ *
+ *   The codecs are stubs (linux,spdif-dit to play, linux,spdif-dir to
+ *   capture). No pinctrl: nothing reaches the 40-pin header, and capture
+ *   reads TDMOUT_B through TDMIN_B's internal loopback. Route it with
+ *   amixer -c beacon: "FRDDR_A SRC 1 EN Switch" on, "FRDDR_A SINK 1 SEL"
+ *   "OUT 1", "TDMOUT_B SRC SEL" "IN 0", "TDMIN_B SRC SEL" "IN 14",
+ *   "TODDR_D SRC SEL" "IN 1".
+ *
+ *   The kernel and the runtime order are as for tdm-b-beacon: at runtime,
+ *   unbind the board card ("sound" in
+ *   /sys/bus/platform/drivers/axg-sound-card/) BEFORE `ldto enable` and bind
+ *   it after.
+ */
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "libre-computer,aml-s905d3-cc",
+		"libretech,aml-s905d3-cc",
+		"libre-computer,aml-s905d3-cc-v01",
+		"libretech,aml-s905d3-cc-v01",
+		"amlogic,s905d3",
+		"amlogic,sm1";
+
+	fragment@0 {
+		target-path = "/sound";
+
+		__overlay__ {
+			audio-aux-devs = <&tdmout_a>, <&tdmout_c>,
+					 <&tdmin_a>, <&tdmin_c>,
+					 <&dioo2133>;
+			audio-routing = "TDMOUT_A IN 1", "FRDDR_B OUT 0",
+					"TDMOUT_A IN 2", "FRDDR_C OUT 0",
+					"TDM_A Playback", "TDMOUT_A OUT",
+					"TDMOUT_C IN 1", "FRDDR_B OUT 2",
+					"TDMOUT_C IN 2", "FRDDR_C OUT 2",
+					"TDM_C Playback", "TDMOUT_C OUT",
+					"TDMIN_A IN 0", "TDM_A Capture",
+					"TDMIN_C IN 0", "TDM_A Capture",
+					"TDMIN_A IN 13", "TDM_A Loopback",
+					"TDMIN_C IN 13", "TDM_A Loopback",
+					"TDMIN_A IN 2", "TDM_C Capture",
+					"TDMIN_C IN 2", "TDM_C Capture",
+					"TDMIN_A IN 15", "TDM_C Loopback",
+					"TDMIN_C IN 15", "TDM_C Loopback",
+					"TODDR_A IN 0", "TDMIN_A OUT",
+					"TODDR_B IN 0", "TDMIN_A OUT",
+					"TODDR_C IN 0", "TDMIN_A OUT",
+					"TODDR_A IN 2", "TDMIN_C OUT",
+					"TODDR_B IN 2", "TDMIN_C OUT",
+					"TODDR_C IN 2", "TDMIN_C OUT",
+					"Lineout", "ACODEC LOLP",
+					"Lineout", "ACODEC LORP";
+
+			/* FRDDR_A */
+			dai-link-0 {
+				status = "disabled";
+			};
+
+			dai-link-7 {
+				status = "disabled";
+			};
+		};
+	};
+
+	fragment@1 {
+		target = <&toddr_d>;
+
+		__overlay__ {
+			status = "okay";
+		};
+	};
+
+	fragment@2 {
+		target-path = "/";
+
+		__overlay__ {
+			beacon-tdmb-sound {
+				compatible = "amlogic,axg-sound-card";
+				model = "S905D3 TDM_B beacon";
+				audio-aux-devs = <&tdmout_b>, <&tdmin_b>;
+				audio-routing = "TDMOUT_B IN 0", "FRDDR_A OUT 1",
+						"TDM_B Playback", "TDMOUT_B OUT",
+						"TDMIN_B IN 1", "TDM_B Capture",
+						"TDMIN_B IN 14", "TDM_B Loopback",
+						"TODDR_D IN 1", "TDMIN_B OUT";
+
+				dai-link-0 {
+					sound-dai = <&frddr_a>;
+				};
+
+				dai-link-1 {
+					sound-dai = <&toddr_d>;
+				};
+
+				dai-link-2 {
+					sound-dai = <&tdmif_b>;
+					dai-format = "dsp_a";
+					dai-tdm-slot-width = <32>;
+					dai-tdm-slot-tx-mask-0 = <1 1 1 1 1 1 1 1>;
+					dai-tdm-slot-tx-mask-1 = <1 1 1 1 1 1 1 1>;
+					dai-tdm-slot-tx-mask-2 = <1 1 1 1 1 1 1 1>;
+					dai-tdm-slot-tx-mask-3 = <1 1 1 1 1 1 1 1>;
+					dai-tdm-slot-rx-mask-0 = <1 1 1 1 1 1 1 1>;
+					dai-tdm-slot-rx-mask-1 = <1 1 1 1 1 1 1 1>;
+					dai-tdm-slot-rx-mask-2 = <1 1 1 1 1 1 1 1>;
+					dai-tdm-slot-rx-mask-3 = <1 1 1 1 1 1 1 1>;
+					mclk-fs = <512>;
+
+					codec-0 {
+						sound-dai = <&beacon_tdmb_dit>;
+					};
+
+					codec-1 {
+						sound-dai = <&beacon_tdmb_dir>;
+					};
+				};
+			};
+
+			beacon_tdmb_dit: beacon-tdmb-dit {
+				#sound-dai-cells = <0>;
+				compatible = "linux,spdif-dit";
+			};
+
+			beacon_tdmb_dir: beacon-tdmb-dir {
+				#sound-dai-cells = <0>;
+				compatible = "linux,spdif-dir";
+			};
+		};
+	};
+};
