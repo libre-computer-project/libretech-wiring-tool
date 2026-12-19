@@ -18,8 +18,12 @@
  *   standard I2S, MCLK at 128 fs: the module clock is 24.576 MHz (22.5792
  *   for the 44.1 kHz family) and MCLK cannot run faster, so 128 fs is the
  *   ratio that reaches 176.4 and 192 kHz. No MCLK pin is on the header, so
- *   the ratio only sets the divider. The codec is a stub (linux,spdif-dit),
- *   so the card plays only. A real sideband device replaces the stub.
+ *   the ratio only sets the divider. The link has two stub codecs
+ *   (linux,spdif-dit for playback, linux,spdif-dir for capture), so the
+ *   card plays and captures; audio-graph-card2 is used because
+ *   simple-audio-card takes one codec per link. Capture reads DIN, or,
+ *   with the I2S "Loopback Switch" on, what the card plays. A real
+ *   sideband device replaces the stubs.
  */
 /dts-v1/;
 /plugin/;
@@ -33,28 +37,81 @@
 		"allwinner,sun50i-h5";
 
 	fragment@0 {
+		target = <&i2s1>;
+		__overlay__ {
+			beacon_i2s1_port: port {
+				beacon_i2s1_ep: endpoint {
+					remote-endpoint = <&beacon_mcodec_ep>;
+					format = "i2s";
+					bitclock-master;
+					frame-master;
+					mclk-fs = <128>;
+				};
+			};
+		};
+	};
+
+	fragment@1 {
 		target-path = "/";
 		__overlay__ {
 			beacon-i2s1-sound {
-				compatible = "simple-audio-card";
-				simple-audio-card,name = "H5 I2S1 beacon";
-				simple-audio-card,format = "i2s";
-				simple-audio-card,mclk-fs = <128>;
-				simple-audio-card,bitclock-master = <&beacon_i2s1_cpu>;
-				simple-audio-card,frame-master = <&beacon_i2s1_cpu>;
+				compatible = "audio-graph-card2";
+				label = "H5 I2S1 beacon";
+				links = <&beacon_i2s1_port>;
 
-				beacon_i2s1_cpu: simple-audio-card,cpu {
-					sound-dai = <&i2s1>;
-				};
+				multi {
+					#address-cells = <1>;
+					#size-cells = <0>;
 
-				simple-audio-card,codec {
-					sound-dai = <&beacon_i2s1_stub>;
+					ports@0 {
+						reg = <0>;
+						#address-cells = <1>;
+						#size-cells = <0>;
+
+						port@0 {
+							reg = <0>;
+							beacon_mcodec_ep: endpoint {
+								remote-endpoint = <&beacon_i2s1_ep>;
+							};
+						};
+
+						port@1 {
+							reg = <1>;
+							beacon_mcodec_dit_ep: endpoint {
+								remote-endpoint = <&beacon_dit_ep>;
+							};
+						};
+
+						port@2 {
+							reg = <2>;
+							beacon_mcodec_dir_ep: endpoint {
+								remote-endpoint = <&beacon_dir_ep>;
+							};
+						};
+					};
 				};
 			};
 
-			beacon_i2s1_stub: beacon-i2s1-stub {
+			beacon-i2s1-dit {
 				#sound-dai-cells = <0>;
 				compatible = "linux,spdif-dit";
+
+				port {
+					beacon_dit_ep: endpoint {
+						remote-endpoint = <&beacon_mcodec_dit_ep>;
+					};
+				};
+			};
+
+			beacon-i2s1-dir {
+				#sound-dai-cells = <0>;
+				compatible = "linux,spdif-dir";
+
+				port {
+					beacon_dir_ep: endpoint {
+						remote-endpoint = <&beacon_mcodec_dir_ep>;
+					};
+				};
 			};
 		};
 	};
