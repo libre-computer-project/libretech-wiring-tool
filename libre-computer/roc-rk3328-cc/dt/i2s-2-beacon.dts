@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+/*
+ * Copyright (c) 2026 Da Xue <da@libre.computer>
+ * Author: Da Xue <da@libre.computer>
+ */
+/*
+ * Summary: I2S2 on its M1 header pins as its own sound card, "RK3328 I2S2 beacon" (card id beacon), a beacon sideband port
+ *
+ * Resource-provides: bus:i2s2
+ *
+ * Pins (Header.Pin  Name  Pad  Ref — cross-ref gpio.map):
+ *   J1.19    GPIO3_A1  D2  I2S2_SDO_M1
+ *   J1.21    GPIO3_A2  E1  I2S2_SDI_M1
+ *   J1.23    GPIO3_A0  E3  I2S2_SCLK_M1
+ *   J1.24    GPIO3_B0  F3  I2S2_LRCK_TX_M1
+ *
+ * Notes:
+ *   I2S2 (ff020000) is disabled in the board DT, with no pins. This overlay
+ *   enables it on the M1 pins above, which are the SPI0 header pins: it
+ *   cannot be applied together with a spi-0 overlay. HDMI (I2S0) and the
+ *   analog codec (I2S1) keep their own cards, so access rules can be set
+ *   per card. ALSA takes the card id from the last word of the name, so the
+ *   id is "beacon". I2S2 is bit and frame clock master, standard I2S, MCLK
+ *   at 256 fs (internal; the MCLK pin is not routed to the header). The
+ *   codec is a stub (linux,spdif-dit), so the card plays only. A real
+ *   sideband device replaces the stub.
+ */
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "libre-computer,roc-rk3328-cc",
+		"libretech,roc-rk3328-cc",
+		"rockchip,rk3328";
+
+	fragment@0 {
+		target = <&i2s2>;
+		__overlay__ {
+			pinctrl-names = "default";
+			pinctrl-0 = <&i2s2m1_sclk &i2s2m1_lrcktx &i2s2m1_sdo &i2s2m1_sdi>;
+			status = "okay";
+		};
+	};
+
+	fragment@1 {
+		target-path = "/";
+		__overlay__ {
+			beacon-i2s2-sound {
+				compatible = "simple-audio-card";
+				simple-audio-card,name = "RK3328 I2S2 beacon";
+				simple-audio-card,format = "i2s";
+				simple-audio-card,mclk-fs = <256>;
+				simple-audio-card,bitclock-master = <&beacon_i2s2_cpu>;
+				simple-audio-card,frame-master = <&beacon_i2s2_cpu>;
+
+				beacon_i2s2_cpu: simple-audio-card,cpu {
+					sound-dai = <&i2s2>;
+				};
+
+				simple-audio-card,codec {
+					sound-dai = <&beacon_i2s2_stub>;
+				};
+			};
+
+			beacon_i2s2_stub: beacon-i2s2-stub {
+				#sound-dai-cells = <0>;
+				compatible = "linux,spdif-dit";
+			};
+		};
+	};
+};
