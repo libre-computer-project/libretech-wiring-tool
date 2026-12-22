@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+/*
+ * Copyright (c) 2026 Da Xue <da@libre.computer>
+ * Author: Da Xue <da@libre.computer>
+ */
+/*
+ * Summary: S/PDIF output on 40P header J1 pin 40 as its own sound card, "RK3328 SPDIF" (card id SPDIF)
+ *
+ * Resource-provides: bus:spdif
+ *
+ * Pins (Header.Pin  Name  Pad  Ref — cross-ref gpio.map):
+ *   J1.40    GPIO0_D3  V9  SPDIF_TX_M0
+ *
+ * Notes:
+ *   The SPDIF controller (ff030000) is disabled in the board DT, and its
+ *   SoC default pin group is M2 (J1.22, GPIO0_A2). This overlay uses M0 on
+ *   J1.40, a pad with no other function on the header, so J1.22 stays free
+ *   for the display overlays that use it. The output is a 3.3 V logic-level
+ *   biphase stream: it needs an optical transmitter or a coax buffer, not a
+ *   direct connection to a consumer input. The DAI takes 32 kHz to 192 kHz;
+ *   rates are exact on kernels carrying the rockchip_spdif mclk fix.
+ */
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "libre-computer,roc-rk3328-cc",
+		"libretech,roc-rk3328-cc",
+		"rockchip,rk3328";
+
+	fragment@0 {
+		target = <&spdif>;
+		__overlay__ {
+			pinctrl-names = "default";
+			pinctrl-0 = <&spdifm0_tx>;
+			status = "okay";
+		};
+	};
+
+	fragment@1 {
+		target-path = "/";
+		__overlay__ {
+			spdif-sound {
+				compatible = "simple-audio-card";
+				simple-audio-card,name = "RK3328 SPDIF";
+
+				simple-audio-card,cpu {
+					sound-dai = <&spdif>;
+				};
+
+				simple-audio-card,codec {
+					sound-dai = <&spdif_out>;
+				};
+			};
+
+			spdif_out: spdif-out {
+				#sound-dai-cells = <0>;
+				compatible = "linux,spdif-dit";
+			};
+		};
+	};
+};
