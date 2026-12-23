@@ -23,6 +23,7 @@
 		target = <&saradc>;
 		__overlay__ {
 			vref-supply = <&vcc_18>;
+			status = "okay";
 		};
 	};
 };
