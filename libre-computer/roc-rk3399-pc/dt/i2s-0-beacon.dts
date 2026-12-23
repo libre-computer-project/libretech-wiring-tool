@@ -24,10 +24,13 @@
  *   per card. ALSA takes the card id from the last word of the name, so the
  *   id is "beacon". I2S0 is bit and frame clock master, standard I2S, MCLK
  *   at 256 fs. The codec is a stub (linux,spdif-dit), so the card plays
- *   only. A real sideband device replaces the stub.
+ *   only. A real sideband device replaces the stub. MCLK leaves on J20.2
+ *   as clk_i2sout, which the codec node claims; its reset parent is clk_i2s0.
  */
 /dts-v1/;
 /plugin/;
+
+#include <dt-bindings/clock/rk3399-cru.h>
 
 / {
 	compatible = "libre-computer,roc-rk3399-pc",
@@ -51,6 +54,8 @@
 
 				simple-audio-card,codec {
 					sound-dai = <&beacon_i2s0_stub>;
+					/* MCLK on J20.2; the card enables it and sets mclk-fs x rate */
+					clocks = <&cru SCLK_I2S_8CH_OUT>;
 				};
 			};
 
