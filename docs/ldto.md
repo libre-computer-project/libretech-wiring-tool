@@ -185,6 +185,11 @@ Exit status `2` if conflicts are reported.
 Permanent path: merge overlays into the EFI DTB override (see board
 `dt.config` for `DT_OVERRIDE` path). Effective after reboot.
 
+> **Tritium H5: do not use `ldto merge` for now.** The board may not start again. Use
+> `sudo ldto enable <overlay>` after each start, which needs a Libre Computer kernel. If a merge has
+> stopped the board, delete the `.dtb` file under `dtb/allwinner/` on the system's boot (FAT)
+> partition, from another computer.
+
 ```bash
 sudo ldto merge spi-cc-1cs-ili9341
 ldto merge --dry-run spi-cc-1cs-ili9341   # conflicts + chain preflight (no ESP write)

@@ -46,6 +46,11 @@ sudo ln -s /opt/librecomputer/libretech-wiring-tool/lgpio /usr/local/bin/lgpio
 Without it, use `sudo ldto merge <overlay>` and reboot; `sudo ldto reset` and a reboot remove what was
 merged.
 
+> **Tritium H5: do not use `ldto merge` for now.** The board may not start again. Use
+> `sudo ldto enable <overlay>` after each start, which needs a Libre Computer kernel. If a merge has
+> stopped the board, delete the `.dtb` file under `dtb/allwinner/` on the system's boot (FAT)
+> partition, from another computer.
+
 To work on this tree:
 
 ```bash
