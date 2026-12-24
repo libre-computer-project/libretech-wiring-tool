@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+/*
+ * Copyright (C) 2026 Libre Computer, Inc.
+ */
+/*
+ * Summary: OV5647 camera (Raspberry Pi Camera v1) on the MIPI CSI connector J17
+ *
+ * Resource-provides: excl:csi.j17, i2c:i2c1@0x36
+ *
+ * Notes:
+ *   J17 is a 24-pin connector, so the 15-pin module needs an adapter. The
+ *   connector supplies 5 V only: the adapter makes the module's 3.3 V, and
+ *   keeps it on whenever 5 V is there. It joins J17 pin 7 (GPIO2_A2) to the
+ *   module's power enable, high for on. No other control pin of J17 is
+ *   driven: reset (GPIO0_B0) and the supply enables (GPIO1_C6, GPIO1_C7)
+ *   are shared with the second camera connector, J8.
+ *   The overlay turns on the first image signal processor (isp0) and its
+ *   D-PHY, and adds the sensor on i2c1, a 1.8 V bus that header J20 has too.
+ *   No header pin is claimed. The module's 25 MHz oscillator is the sensor
+ *   clock, so XCLK is a fixed clock. There is no pinctrl group for GPIO2_A2:
+ *   the pin controller reads its groups only when it starts, so one from an
+ *   overlay applied at run time would not be found.
+ */
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/pinctrl/rockchip.h>
+
+/ {
+	compatible = "libre-computer,roc-rk3399-pc",
+		"libretech,roc-rk3399-pc",
+		"rockchip,rk3399";
+
+	fragment@0 {
+		target-path = "/";
+
+		__overlay__ {
+			cam_xclk: cam-xclk {
+				compatible = "fixed-clock";
+				#clock-cells = <0>;
+				clock-frequency = <25000000>;
+			};
+		};
+	};
+
+	/* OV5647 sensor on I2C1 */
+	fragment@1 {
+		target = <&i2c1>;
+
+		__overlay__ {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			ov5647: camera@36 {
+				compatible = "ovti,ov5647";
+				reg = <0x36>;
+				clocks = <&cam_xclk>;
+				pwdn-gpios = <&gpio2 RK_PA2 GPIO_ACTIVE_LOW>;
+
+				port {
+					ov5647_ep: endpoint {
+						remote-endpoint = <&isp0_in>;
+						data-lanes = <1 2>;
+					};
+				};
+			};
+		};
+	};
+
+	/* The CSI-2 receiver's D-PHY */
+	fragment@2 {
+		target = <&mipi_dphy_rx0>;
+
+		__overlay__ {
+			status = "okay";
+		};
+	};
+
+	/* ISP0, fed by the OV5647 */
+	fragment@3 {
+		target = <&isp0>;
+
+		__overlay__ {
+			status = "okay";
+
+			ports {
+				port@0 {
+					#address-cells = <1>;
+					#size-cells = <0>;
+
+					isp0_in: endpoint@0 {
+						reg = <0>;
+						remote-endpoint = <&ov5647_ep>;
+						data-lanes = <1 2>;
+					};
+				};
+			};
+		};
+	};
+};
