@@ -144,7 +144,7 @@ On a kernel without the Libre Computer fix (`6e51d0c3f6005` /
 channel, so applying and removing many overlays that use a GPIO interrupt
 (touch controllers, `gpio-key-*`, `pps-gpio`, CAN/Ethernet chips) in one boot
 can use the pool up: the next one fails to probe (`irq_meson_gpio: No channel
-available`, `-22`) until a reboot. Those kernels give the channel back on
+available`, `-22`) until a reboot. Kernels with the fix give the channel back on
 removal, and show the pool in
 `/sys/kernel/debug/meson-gpio-intc/<controller>` (free / mapped /
 requested per channel).
