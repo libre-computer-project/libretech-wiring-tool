@@ -10,8 +10,8 @@ overlays (`ldto`). Board pinout tables and overlay sources live under
 ## Prerequisites
 
 - Libre Computer board (DMI `board_vendor` / `board_name`)
-- Libre Computer OS image (see [libre.computer](https://libre.computer)) or Raspbian
-  adapted with [libretech-raspbian-portability](https://github.com/libre-computer-project/libretech-raspbian-portability.git)
+- Best on a Libre Computer OS image (see [libre.computer](https://libre.computer)); another Linux
+  distribution works too, with the limits under Install
 - Android, Armbian, CoreELEC, LibreELEC, Lakka are not supported
 
 Host-side `ldto list` / `info` / `conflicts` / `enable --dry-run` work with:
@@ -22,27 +22,37 @@ export VENDOR=libre-computer BOARD=aml-s905x-cc
 
 ## Install
 
-On a Libre Computer image (or any Debian system with the packages):
+Libre Computer images have both tools installed. If one is missing, install its package with the
+image's own package manager (`apt`, `dnf`, `zypper` or `pacman`):
+
+| Package | Holds |
+|---|---|
+| `libre-computer-gpio` | `lgpio` and the pinout tables |
+| `libre-computer-dtoverlay` | `ldto` and the overlays |
+
+On any other system, install `git`, `make`, `gcc`, `python3`, the device tree compiler (`dtc`) and the
+libgpiod tools (`gpioset`), then:
 
 ```bash
-# GPIO tool + gpio.map data
-sudo apt install libre-computer-gpio
-
-# Overlay tool + .dtbo / dt.map / dt.deps
-sudo apt install libre-computer-dtoverlay
+git clone https://github.com/libre-computer-project/libretech-wiring-tool.git
+cd libretech-wiring-tool
+sudo make install               # → /opt/librecomputer/libretech-wiring-tool/
+sudo ln -s /opt/librecomputer/libretech-wiring-tool/ldto /usr/local/bin/ldto
+sudo ln -s /opt/librecomputer/libretech-wiring-tool/lgpio /usr/local/bin/lgpio
 ```
 
-From this tree:
+`ldto enable` and `disable` need a kernel with the device-tree configfs interface
+(`/sys/kernel/config/device-tree/overlays`). Libre Computer kernels have it; mainline kernels do not.
+Without it, use `sudo ldto merge <overlay>` and reboot; `sudo ldto reset` and a reboot remove what was
+merged.
+
+To work on this tree:
 
 ```bash
 make BOARD_NAME=aml-s905x-cc    # build overlays for one board
 make check                      # maps/headers + fdtoverlay smoke (warnings)
 # The apply checks need base DTBs: make base-dtbs LINUX=<kernel source tree>
-sudo make install               # → /opt/librecomputer/libretech-wiring-tool/
 ```
-
-Installed tools are typically linked as `lgpio` / `ldto` via alternatives, or
-run from `/opt/librecomputer/libretech-wiring-tool/`.
 
 ## Documentation
 

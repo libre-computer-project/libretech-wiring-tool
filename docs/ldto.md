@@ -27,7 +27,7 @@ export VENDOR=libre-computer BOARD=aml-s905x-cc
 | Needs | Commands |
 |---|---|
 | nothing: any host | `help`, `list`, `info`, `conflicts`, `enable --dry-run`, `merge --dry-run` |
-| configfs, on the board | `enable`, `disable`, `active` |
+| the device-tree configfs interface, on the board (Libre Computer kernels have it, mainline kernels do not; use `merge` there) | `enable`, `disable`, `active` |
 | the firmware's or ESP's DTB, on the board | `merge`, `show`, `diff`, `edit`, `reset`, `current`, `status` (which also lists the runtime overlays when configfs is present) |
 
 On a host without `/sys/firmware/fdt` both dry-runs print the plan and run the
