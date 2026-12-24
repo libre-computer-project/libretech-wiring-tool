@@ -48,15 +48,20 @@ Default: `/opt/librecomputer/libretech-wiring-tool/`
 ## Commands on the path
 
 The packages register `/usr/bin/lgpio` and `/usr/bin/ldto` with
-`update-alternatives`; `install.sh` (git checkout) registers
-`/usr/local/bin/lgpio` and `/usr/local/bin/ldto` instead.
+`update-alternatives`; `sudo ./install.sh` in a git checkout (Debian and
+Ubuntu: it installs missing build tools with `apt`) registers
+`/usr/local/bin/lgpio` and `/usr/local/bin/ldto` instead, pointing into the
+checkout.
 
-From the git tree:
+`make install` copies the files under the install prefix and registers no
+command; the `ln -s` lines do that:
 
 ```bash
 sudo make install              # install-lgpio + install-ldto (builds first)
 sudo make install-lgpio
 sudo make install-ldto
+sudo ln -s /opt/librecomputer/libretech-wiring-tool/ldto /usr/local/bin/ldto
+sudo ln -s /opt/librecomputer/libretech-wiring-tool/lgpio /usr/local/bin/lgpio
 # PREFIX=/opt/... DESTDIR=... optional
 ```
 
