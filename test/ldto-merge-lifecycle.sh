@@ -390,6 +390,13 @@ check "...nothing removed" [ -d "$CFG/uart-a" ]
 PATH="$S/shim-rmdir:$PATH" run disable uart-a i2c-ao
 check "naming both: removed" rc_is 0
 check "...newest first" bash -c "printf '%s' \"\$1\" | grep ': removed' | head -1 | grep -q i2c-ao" _ "$OUT"
+mkov test-par-a 'test-parent { one { x-y = "1"; }; };'
+mkov test-par-b 'test-parent { two { x-y = "1"; }; };'
+fake_active test-par-a
+fake_active test-par-b
+VENDOR=$V run disable test-par-a
+check "two overlays under one new parent: the older is refused" says "both change /test-parent"
+rm -rf "$CFG"
 fake_active pwm-a
 fake_active spi-cc-1cs
 fake_live 1 2
@@ -400,6 +407,10 @@ check "configfs dropped it but the kernel kept it: an error, not 'removed'" says
 check "...exit status says so" rc_is 1
 run status
 check "status counts an overlay with no handle left" says "1 more than listed"
+fake_active pwm-a
+fake_live
+run status
+check "status names a listed overlay the kernel does not hold" says "holds only 0 of the 1 listed"
 rm -rf "$CFG" "$LIVE"
 
 run merge spicc-ili9341

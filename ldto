@@ -536,16 +536,20 @@ LDTO_rollbackConfigFS()
 # Basenames of configfs overlays with status "applied" (one per line).
 LDTO_listAppliedOverlays()
 {
-	# Oldest first: a configfs directory keeps the time it was made, and the
-	# kernel only removes in the reverse of that order (LDTO_removalBlocker).
-	local d st
+	# Oldest first: configfs lists directories in the order they were made
+	# (configfs_new_dirent appends), and the kernel only removes in the
+	# reverse of that order (LDTO_removalBlocker). Not by file time: a board
+	# without an RTC steps its clock. A scratch root is on an ordinary
+	# filesystem, which has no such order, so tests go by time.
+	local d st by=-U
+	[ -z "$LDTO_SYSROOT" ] || by=-tr
 	[ -d "$PATH_OF_CONFIG" ] || return 0
 	while IFS= read -r d; do
 		[ -n "$d" ] || continue
 		st=$(tr -d '\n' < "$PATH_OF_CONFIG/$d/status" 2>/dev/null || echo unknown)
 		[ "$st" = "applied" ] || continue
 		echo "$d"
-	done < <(ls -1tr -- "$PATH_OF_CONFIG" 2>/dev/null)
+	done < <(ls -1 "$by" -- "$PATH_OF_CONFIG" 2>/dev/null)
 }
 
 # How many overlays the kernel itself holds; empty where it does not say.
@@ -574,7 +578,7 @@ LDTO_removeOne()
 # the overlay defines labels. Usage: LDTO_touchedNodes CONFIGFS_NAME
 LDTO_touchedNodes()
 {
-	local blob t label rest p
+	local blob t label rest p new
 	blob=$(mktemp /tmp/ldto-blob.XXXXXX) || return 1
 	LDTO_CLEANUP+=("$blob")
 	# What was applied, not what the package holds now.
@@ -599,21 +603,27 @@ LDTO_touchedNodes()
 		else if ($3 != "phandle" && $3 != "linux,phandle" && $3 != "name") set[$2] = frag SUBSEP sub_
 	}
 	END {
-		for (k in node) if (!(k in inner)) set[k] = node[k]
-		for (k in set) { split(set[k], q, SUBSEP); if (q[1] in base) print base[q[1]] q[2] }
+		# a parent with no property of its own is touched only if it is new
+		for (k in node) if (!(k in set)) { if (k in inner) maybe[k] = 1; set[k] = node[k] }
+		for (k in set) { split(set[k], q, SUBSEP); if (q[1] in base) print (k in maybe ? "?" : "") base[q[1]] q[2] }
 		if (symbols) print "/__symbols__"
 	}' | while IFS= read -r t; do
+		new=${t%%[!?]*}
+		t=${t#"$new"}
 		case "$t" in
 		"&"*)
 			label=${t#&}; rest=
 			case "$label" in */*) rest=/${label#*/}; label=${label%%/*} ;; esac
 			p=$(tr -d '\0' < "$LDTO_SYSROOT/proc/device-tree/__symbols__/$label" 2>/dev/null)
 			[ -n "$p" ] || p=$(fdtget -ts "$PATH_OF_DT" /__symbols__ "$label" 2>/dev/null)
-			echo "${p:-&$label}$rest"
+			t=${p:-&$label}$rest
 			;;
-		//*) echo "${t#/}" ;;
-		*) echo "$t" ;;
+		//*) t=${t#/} ;;
 		esac
+		if [ -n "$new" ] && fdtget -p "$PATH_OF_DT" "$t" >/dev/null 2>&1; then
+			continue
+		fi
+		echo "$t"
 	done | sort -u
 	rm -f "$blob"
 }
@@ -1243,7 +1253,7 @@ LDTO_disable()
 			rmdir "$PATH_OF_CONFIG/$dto" 2>/dev/null || rc=1
 		fi
 		if [ "$rc" -eq 2 ]; then
-			echo "WARNING: Overlay $dto: the kernel kept it (see dmesg) and it can no longer be removed by name; reboot to clear it${LDTO_REMOVED_NOW[0]:+; already removed: ${LDTO_REMOVED_NOW[*]}}" >&2
+			echo "WARNING: Overlay $dto: the kernel kept it, or had never taken it (see dmesg); ldto cannot remove it by name any more -- reboot to be sure it is gone${LDTO_REMOVED_NOW[0]:+; already removed: ${LDTO_REMOVED_NOW[*]}}" >&2
 			return 1
 		elif [ "$rc" -ne 0 ]; then
 			echo "WARNING: Overlay $dto: remove failed (still in use or kernel rejected rmdir?)${LDTO_REMOVED_NOW[0]:+; already removed: ${LDTO_REMOVED_NOW[*]}}" >&2
@@ -1266,6 +1276,8 @@ LDTO_status()
 	live=$(LDTO_liveCount)
 	if [ -n "$live" ] && [ "$live" -gt "$n" ]; then
 		echo "WARNING: the kernel holds $live runtime overlay(s), $((live - n)) more than listed: removed out of order, they stay in the live tree until reboot" >&2
+	elif [ -n "$live" ] && [ "$live" -lt "$n" ]; then
+		echo "WARNING: the kernel holds only $live of the $n listed: it refused the rest (see dmesg)" >&2
 	fi
 	merged=$(LDTO_bootedChosen "$LDTO_PROP_MERGED")
 	echo "#Merged into this boot's DT: ${merged:-none recorded}" >&2
