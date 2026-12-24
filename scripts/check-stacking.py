@@ -395,8 +395,9 @@ def main() -> int:
     names = []
     for d in sorted((ROOT / "libre-computer").glob("*/dt")):
         n = d.parent.name
-        # a revision that shares its dt/ is checked under the board that owns it
         if not cop.FAMILY.get(pinmux.SOC_OF_BOARD.get(n) or ""):
+            if args.board in (None, n):
+                print(f"NOT CHECKED: {n}: no pin-function table for this board")
             continue
         if args.board in (None, n):
             names.append(n)
