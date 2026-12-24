@@ -85,14 +85,14 @@ itself reads it. `make check` validates every board's file.
 | `SD_SLOT` | `yes` | the board has a microSD slot |
 | | `no` | it has none |
 | | `unknown` | not shown (on a compute module the slot is the carrier's): a tool still offers an SD card, and says that the slot is not documented, or that it is the carrier's |
-| `EMMC` | `socket` | an eMMC module socket: the eMMC can be taken off. On the Rockchip and Allwinner boards it can be written in a USB reader; an Amlogic board's (`aml-*`) is written through the board |
+| `EMMC` | `socket` | an eMMC module socket: the eMMC can be taken off. On Renegade (`roc-rk3328-cc*`) and Tritium (`all-h3-cc-*`) it can be written in a USB reader; on Renegade Elite (`roc-rk3399-pc`) and the Amlogic boards (`aml-*`) it is written through the board |
 | | `soldered` | an eMMC soldered on the board (on a compute module, on the module) |
 | | `none` | no eMMC |
 | | `strap` | an eMMC soldered per unit, as `SPI_NOR=strap` |
 | | `unknown` | not shown |
 
-- A tool never offers a `strap` or `unknown` eMMC, or an Amlogic board's, as a
-  module to write in a USB reader.
+- A tool never offers a `strap` or `unknown` eMMC, or one of a board whose module
+  is written through the board, as a module to write in a USB reader.
 - **Whole OS images with no bootloader in them:** on a board with no SPI NOR, a
   tool that writes one to an SD card, or to an eMMC whose boot partitions the
   BootROM does not boot, checks that the bootloader fits before the first
