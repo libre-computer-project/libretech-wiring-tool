@@ -22,14 +22,18 @@ export VENDOR=libre-computer BOARD=aml-s905x-cc
 ./ldto conflicts spi-cc-1cs-enc28j60 spi-cc-1cs-ili9341
 ```
 
-Commands that **do not** require configfs: `help`, `list`, `info`,
-`conflicts`, `enable --dry-run`, `merge --dry-run`. On a host without
-`/sys/firmware/fdt` both dry-runs print the plan and run the pin/resource
-conflict check, then report the `fdtoverlay` chain check as `SKIPPED`.  
-Commands that **need configfs**: `enable` (apply), `disable`, `active`.  
-Commands that need firmware/EFI DTB (not configfs): `merge`, `show`,
-`diff`, `edit`, `reset`, `current`, `status` (lists configfs actives when
-configfs is present).  
+### What each command needs
+
+| Needs | Commands |
+|---|---|
+| nothing: any host | `help`, `list`, `info`, `conflicts`, `enable --dry-run`, `merge --dry-run` |
+| configfs, on the board | `enable`, `disable`, `active` |
+| the firmware's or ESP's DTB, on the board | `merge`, `show`, `diff`, `edit`, `reset`, `current`, `status` (which also lists the runtime overlays when configfs is present) |
+
+On a host without `/sys/firmware/fdt` both dry-runs print the plan and run the
+pin/resource conflict check, then report the `fdtoverlay` chain check as
+`SKIPPED`.
+
 Testing: `LDTO_SYSROOT` prefixes every system path and `LDTO_EFI_DTB` names
 the ESP `dtb/` directory; `make check-ldto` runs the merge lifecycle in a
 scratch root.
@@ -129,11 +133,10 @@ overlap: `uart-a` and `i2c-ao` both add an alias.
   directory still goes, and the overlay stays in the live tree until reboot
   with no name to remove it by. `ldto status` reports such an overlay.
 
-A cycle in `dt.deps`, or a provider chain deeper than 16, is reported as a
-`WARNING` and the command fails.
-
 Hardware overlays can wedge the system if removed while in use — disable
 carefully.
+
+#### GPIO interrupts on older kernels
 
 GPIO interrupts come from a small pool of SoC channels (8 on Amlogic GXL).
 On a kernel without the Libre Computer fix (`6e51d0c3f6005` /
@@ -203,17 +206,23 @@ installed (it is kept in `/tmp`). `$EDITOR` may carry arguments and must wait
 until the file is closed (`gvim -f`, `code -w`). It needs an override to
 exist (run `merge` first).
 
-**Which DT boots:** U-Boot loads the override DTB if it exists, else its own
+#### Which DT boots
+
+U-Boot loads the override DTB if it exists, else its own
 built-in DT. The override is a self-contained copy; it does not follow later
 changes to the built-in DT (or to the overlays U-Boot applies to it).
 
-**Overlays U-Boot applies** (`overlays=` in the board configuration) skip the
+#### Overlays U-Boot applies
+
+Overlays named in `overlays=` in the board configuration skip the
 gates described here. U-Boot adds missing providers, but it does **not** check
 for conflicts, and an overlay it cannot find is skipped with a console message
 only. Check the list first with `ldto conflicts A B C`. With an override in
 place these overlays do not reach Linux at all.
 
-**Merge record:** every override ldto writes carries `/chosen` properties:
+#### Merge record
+
+Every override ldto writes carries `/chosen` properties:
 `libretech,ldto-merged` (the overlays merged, in order),
 `libretech,ldto-u-boot` (the U-Boot version whose built-in DT the override
 started from, carried across later merges),
@@ -227,7 +236,9 @@ onto a removed override that is still running), `libretech,ldto-edited` after
 write. U-Boot and the EFI stub keep them, so the running system shows the
 record of the DT it booted under `/proc/device-tree/chosen`.
 
-**Autoload + atomic merge:** expands `dt.deps` (providers first). Overlays
+#### How a merge is applied
+
+`merge` expands `dt.deps` (providers first). Overlays
 already in the override's record are skipped (`already merged`; nothing new =
 nothing to do). The new steps are conflict-checked against each other **and
 against the overlays already merged** (runtime-only overlays are reported as
@@ -240,7 +251,9 @@ boot's values are frozen in). Only if **every** step succeeds is the
 stamped result installed to the ESP; otherwise `WARNING: merge aborted — ESP
 override not modified`.
 
-**After-check:** before installing, merge replays the new steps one at a
+#### After-check
+
+Before installing, merge replays the new steps one at a
 time and refuses (`WARNING: after-check: …`) if
 
 - an overlay writes a node **below** its fragment target that the tree
@@ -264,7 +277,9 @@ When U-Boot now reports a different `u-boot,version` than the one recorded
 in `libretech,ldto-u-boot`, `status` and `merge` warn that the override
 still shadows the newer built-in DT.
 
-**Next boot vs this boot:** `status`, `merge` and `enable` compare the booted
+#### Next boot and this boot
+
+`status`, `merge` and `enable` compare the booted
 DT's `libretech,ldto-id` with the override file:
 
 | State | Meaning |
@@ -292,7 +307,9 @@ on the ESP during a built-in boot.
 A kernel package or deploy that writes the ESP DTB path replaces the override
 (state `replaced`); merge the overlays again afterwards.
 
-**Runtime and merged together:** `enable` / `disable` act on this boot's
+#### Runtime and merged overlays together
+
+`enable` / `disable` act on this boot's
 tree, which already holds the overlays merged into the DT it booted
 (`/proc/device-tree/chosen/libretech,ldto-merged`). `enable` does not apply
 those again and checks new overlays for conflicts against them; `disable`
@@ -301,7 +318,9 @@ to remove a provider (a bus) while an active overlay that needs it stays.
 Runtime overlays are gone after a reboot; `merge` names the ones it does not
 include.
 
-**Failures:** one changing command runs at a time (lock in `/run/ldto`; a
+#### Failures and recovery
+
+One changing command runs at a time (lock in `/run/ldto`; a
 second waits `LDTO_LOCK_WAIT` seconds, default 10, then gives up having
 changed nothing; without a writable `/run/ldto` it refuses). The override is
 never written in place: the new DTB is staged in the same directory, flushed
@@ -344,7 +363,6 @@ and `make check` the third:
   when two or more boards (two `dt/` trees -- revisions sharing one `dt/`
   count once) map it, and every one of them muxes the same header pin
   positions. An overlay only one board has is enabled by its name.
-
 - **Position, not controller.** A board whose controller cannot reach a
   slot's pins does not get that key. Its overlay is still there under its own
   name. For example, H3's SPI1 is on pins 22/32/36/37, so it has no
@@ -370,6 +388,9 @@ Use `ldto list` / `ldto info <alias>` for the board’s actual mapping.
 
 Auto-generated (`make deps` / `scripts/overlay-deps.py`). `enable` and
 `merge` expand consumers so bus overlays apply before devices.
+
+A cycle in `dt.deps`, or a provider chain deeper than 16, is reported as a
+`WARNING` and the command fails.
 
 ## Related
 

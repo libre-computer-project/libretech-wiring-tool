@@ -7,6 +7,19 @@ Utilities for Libre Computer OS images: header GPIO (`lgpio`) and device-tree
 overlays (`ldto`). Board pinout tables and overlay sources live under
 `libre-computer/<board>/`.
 
+## Prerequisites
+
+- Libre Computer board (DMI `board_vendor` / `board_name`)
+- Libre Computer OS image (see [libre.computer](https://libre.computer)) or Raspbian
+  adapted with [libretech-raspbian-portability](https://github.com/libre-computer-project/libretech-raspbian-portability.git)
+- Android, Armbian, CoreELEC, LibreELEC, Lakka are not supported
+
+Host-side `ldto list` / `info` / `conflicts` / `enable --dry-run` work with:
+
+```bash
+export VENDOR=libre-computer BOARD=aml-s905x-cc
+```
+
 ## Install
 
 On a Libre Computer image (or any Debian system with the packages):
@@ -31,20 +44,7 @@ sudo make install               # → /opt/librecomputer/libretech-wiring-tool/
 Installed tools are typically linked as `lgpio` / `ldto` via alternatives, or
 run from `/opt/librecomputer/libretech-wiring-tool/`.
 
-## Prerequisites
-
-- Libre Computer board (DMI `board_vendor` / `board_name`)
-- Libre Computer OS image (see [libre.computer](https://libre.computer)) or Raspbian
-  adapted with [libretech-raspbian-portability](https://github.com/libre-computer-project/libretech-raspbian-portability.git)
-- Android, Armbian, CoreELEC, LibreELEC, Lakka are not supported
-
-Host-side `ldto list` / `info` / `conflicts` / `enable --dry-run` work with:
-
-```bash
-export VENDOR=libre-computer BOARD=aml-s905x-cc
-```
-
-## Which tool?
+## Documentation
 
 | Need | Tool | Doc |
 |------|------|-----|
@@ -72,16 +72,6 @@ sudo ldto disable spi-cc-1cs-ili9341   # the bus stays until you name it too
 ldto conflicts spi-cc-1cs-enc28j60 spi-cc-1cs-ili9341
 sudo ldto merge spi-cc-1cs-ili9341     # keep it: applies from the next boot
 ```
-
-## Documentation
-
-| Document | Contents |
-|----------|----------|
-| [docs/lgpio.md](docs/lgpio.md) | GPIO lookup, pinmux, get/set/watch, BCM |
-| [docs/ldto.md](docs/ldto.md) | Overlay list/info/enable/conflicts/merge |
-| [docs/gpio-map.md](docs/gpio-map.md) | `gpio.map` columns and checks |
-| [docs/overlays.md](docs/overlays.md) | Overlay sources, naming, deps, headers |
-| [docs/packaging.md](docs/packaging.md) | Packages, paths, build/install |
 
 ## Support
 
