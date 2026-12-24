@@ -27,6 +27,8 @@
 		"libretech,aml-s905d3-cc",
 		"libre-computer,aml-s905d3-cc-v01",
 		"libretech,aml-s905d3-cc-v01",
+		"libre-computer,aml-s905d3-cm",
+		"libretech,aml-s905d3-cm",
 		"amlogic,s905d3",
 		"amlogic,sm1";
 
