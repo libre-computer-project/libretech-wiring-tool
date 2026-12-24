@@ -334,8 +334,10 @@ power cut leaves the old file or the new one (FAT may then want an `fsck`;
 the comparisons read through the page cache, not the medium). `reset`
 records itself in `/run/ldto` before removing the file and refuses if it
 cannot. Ctrl-C during `enable` rolls back what that command applied. If a
-merged DTB does not boot, remove `dtb/<path>` from the boot partition (on
-another machine): the board then boots U-Boot's built-in DT.
+merged DTB does not boot, remove `dtb/<path>` from the boot partition: the
+board then boots U-Boot's built-in DT. Put the card or drive in another
+computer to do it; for a system on eMMC, start the board from a card or USB
+drive (Select Boot in the boot menu) and mount the eMMC's boot partition.
 
 An override with no ldto record that is deleted by hand (not with
 `ldto reset`) cannot be told apart from the built-in DT for the rest of that
