@@ -67,10 +67,27 @@ CASES_s905x_cc=(
 	"emc_stack|0|i2c-ao-emc2301|i2c-ao-emc2301-auto"
 	"i2c_uart_ok|0|i2c-ao|uart-a"
 	"cvbs_usb_ok|0|cvbs-disable|usb-device-mode"
+	"legacy_name_same_overlay|0|spicc|spi-cc-1cs"
+	"legacy_name_as_provider|0|spicc|spi-cc-1cs-ili9341"
+	"pwm_channels_one_pinmux|2|pwm-ao-a|pwm-ao-b-6"
+	"pwm_channel_two_pins|2|pwm-ao-b-6|pwm-ao-b-9"
+	"sdio_other_pwm_channel|2|sdio|pwm-f"
+	"fan_label|2|i2c-ao-emc2301|pwm-a-fan"
+	"fan_auto_own_chain|0|pwm-a-fan-auto"
+	"power_key_node|2|gpio-key-power-2j3-6|gpio-key-power-9j1-2"
 )
 
 CASES_s805x_ac=(
 	"uart_sdio_alias|2|uart-a|sdio"
+	"sdio_pwm_e_ok|0|sdio|pwm-e"
+	"pwm_channels_one_pinmux|2|pwm-e|pwm-f"
+	"oled_addr_clash|2|i2c-a-ssd1306-128x32|i2c-a-ssd1306-128x64"
+)
+
+CASES_rk3328_cc=(
+	# the spdif header says in prose that J1.22 stays free
+	"spdif_spi_ok|0|spdif|spi-0-1cs-st7789v-240x240"
+	"spi_two_devices|2|spi-0-2cs-mhs3528|spi-0-2cs-spidev"
 )
 
 case "$BOARD" in
@@ -84,6 +101,9 @@ case "$BOARD" in
 		CASES=("${CASES_s805x_ac[@]}")
 		BOARD=aml-s805x-ac
 		export BOARD
+		;;
+	roc-rk3328-cc)
+		CASES=("${CASES_rk3328_cc[@]}")
 		;;
 	*)
 		echo "SKIP: check-conflicts: no matrix for board $BOARD" >&2

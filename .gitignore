@@ -1,6 +1,7 @@
 # Build products
 *.dtbo
 *.pre.dts
+/build/
 __pycache__/
 *.pyc
 *.pyo

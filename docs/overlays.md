@@ -23,7 +23,9 @@ make                    # all boards
 make deps               # regenerate dt.deps only
 make check              # maps/headers + fdtoverlay smoke (warnings)
 make check-fdtoverlay   # only apply smoke
-make check-strict       # same checks; exit 1 on WARNING
+make check-strict       # same checks; exit 1 on WARNING or a missing base DTB
+make base-dtbs LINUX=<kernel tree>       # base DTBs the apply checks need
+make check-stacking LINUX=<kernel tree>  # every pair of overlays, every board
 ```
 
 Build rule: `cpp` preprocess → `dtc -@ -q` → `.dtbo`. Same-dir `.dts`
@@ -38,9 +40,11 @@ Applies each unique overlay **with `dt.deps` providers first** onto the
 board base DTB named by `dt.config` `DT_OVERRIDE`:
 
 ```bash
-# base DTBs from a kernel O= tree (fleet default auto-search also tries this)
-export LWT_DTB_DIR=$HOME/build/lc618/x86_64-arm64/arch/arm64/boot/dts
+# compiles every board's base DTB from a kernel source tree into build/base-dtb
+make base-dtbs LINUX=<kernel tree>
 make check-fdtoverlay
+# or use a kernel build's own DTBs:
+export LWT_DTB_DIR=<kernel build>/arch/arm64/boot/dts
 # or
 python3 scripts/check-fdtoverlay.py --board aml-s905x-cc -v
 python3 scripts/check-fdtoverlay.py --strict --require-base   # CI
@@ -84,6 +88,7 @@ resolves every node it touches to SoC pads, and keeps those on a header:
 | UNDOCUMENTED | a header pad the overlay itself newly muxes, absent from `Pins:` (bus pins a provider already muxed are the provider's to list) |
 | STALE | a `Pins:` pad nothing in the overlay chain muxes |
 | NO-SUCH-PAD | a pad the SoC package does not bond out (from the claude repo's ball extracts) -- an overlay copied from a sibling board |
+| COLLIDE | a pad the overlay newly muxes is already held by an enabled node it does not touch |
 | RESIDUE | `?.?` rows, repeats of `Pins:`, or unmuxed pads left under `Notes:` by an older header generator |
 
 ```bash
@@ -98,10 +103,25 @@ in `make check`; its `--self-test` is.
 Two pinctrl rules matter to that resolution. The core applies a state by name
 at probe, taking the first `pinctrl-N` named `default` (or `init`); a second
 `default`, or a node with no `pinctrl-names`, applies nothing. And a node
-under a disabled ancestor never probes. COLLIDE adds one more finding: a pad
-the overlay newly muxes that an enabled node it does not touch already holds.
-Amlogic and Rockchip pinctrl are not strict, so the loser just stops working.
-The first instance was a gpio-leds status LED whose pin became PWM_D.
+under a disabled ancestor never probes. Amlogic and Rockchip pinctrl are not
+strict, so the loser of a COLLIDE just stops working. The first instance was a gpio-leds status LED whose pin became PWM_D.
+
+### Every pair (`scripts/check-stacking.py`)
+
+`check-conflicts` runs a few fixed pairs. This takes every pair of overlays a
+board can hold, applies both chains to the base DTB, and compares what the two
+really contend for with what `ldto` would refuse:
+
+| Finding | Meaning | Fix |
+|---|---|---|
+| UNGATED | the two contend for a pad, a node's settings, an I2C address or a label, and `ldto` would allow them together | a pin row or [resource token](#resource-tokens) in **both** headers |
+| KERNEL | the overlay does something the running kernel refuses and `fdtoverlay` accepts (redefines a label the base has) | its own node and label |
+| CHAIN | an overlay conflicts with its own providers | the provider in `Requires:` |
+
+```bash
+make check-stacking LINUX=<kernel tree>
+python3 scripts/check-stacking.py --explain --board aml-s905x-cc
+```
 
 ### Binding schema (`scripts/check-overlay-schema.py`)
 
@@ -130,7 +150,9 @@ Every real (non-symlink) `.dts` should start with SPDX, copyright, and:
  * Pins (Header.Pin  Name  Pad  Ref — cross-ref gpio.map):
  *   7J1.19  GPIOX_8  B4  BTPCM_DOUT
  *
- * Requires: spi-cc-1cs          /* if dt.deps lists providers */
+ * Requires: spi-cc-1cs          (if dt.deps lists providers)
+ *
+ * Resource-provides: bus:spicc  (what else only one overlay may hold)
  *
  * Notes: optional free-form
  */
@@ -140,7 +162,27 @@ Every real (non-symlink) `.dts` should start with SPDX, copyright, and:
 To rewrite stale `Pins:` blocks from `gpio.map`:
 `scripts/check-overlay-pins.py --fix [--board <board>]` (git-tracked overlays
 only; needs base DTBs and a kernel tree, like `make check-overlay-pins`).
-`Summary:`, `Requires:` and `Notes:` are written by hand.
+`Summary:`, `Requires:` and `Notes:` are written by hand. A pin row starts
+with `<Header>.<Pin>`; the same words inside a sentence claim nothing.
+
+### Resource tokens
+
+Two unrelated overlays holding the same token are refused, like two holding
+the same pin. Add one, to every overlay concerned, when they clash on
+something that is not a header pin:
+
+| Token | Held by |
+|---|---|
+| `bus:<label>` | every overlay that sets up that controller, e.g. `bus:pwm_AO_ab` on `pwm-ao-a` and `pwm-ao-b-6` |
+| `pwm_<chip>.ch<N>@<pin>` | the overlay driving that PWM channel on that pin |
+| `i2c:<bus>@<address>` | the device at that I2C address |
+| `label:<name>` | the overlay creating a node with that label |
+| `pin:<header>-<pin>` | a pin used without a pad name in the body |
+| `excl:<property>` | the overlay setting a one-of-a-kind option, e.g. `excl:usb.dr_mode` |
+
+`Resource-requires:` names a token another overlay provides, which makes the
+two related instead of rivals. `alias:<name>` tokens come from the overlay's
+`/aliases` fragment and are never written by hand.
 
 ## SPI chip-select naming
 
@@ -179,7 +221,10 @@ different. Tag fbtft-only properties `/* fbtft/legacy */`.
 - gpio.map Name/Line/Chip vs SoC bindings  
 - overlay headers missing `Summary:` or Pins rows that disagree with gpio.map  
 - dt.map targets that do not exist  
-- dt.deps consumers/providers without a `.dts`  
+- dt.deps consumers/providers without a `.dts`
+
+An apply check that finds no base DTB skips the board and says so. `make
+check-strict` fails on it, so a run that checked nothing is not a pass.
 
 ## Related
 

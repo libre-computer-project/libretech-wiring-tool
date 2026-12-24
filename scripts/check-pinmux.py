@@ -53,7 +53,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 LC = ROOT / "libre-computer"
 DEFAULT_LINUX = [
-    Path.home() / "git" / "linux-worktree" / "linux-6.18.y-lc",
+    Path.home() / "git" / "linux-worktree" / "lc74-port",
     Path.home() / "git" / "libretech-builder" / "linux",
 ]
 # Rockchip has no per-pin mux names in the kernel, so its authority is the

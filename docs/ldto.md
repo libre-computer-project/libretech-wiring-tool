@@ -85,7 +85,7 @@ ldto enable --dry-run spi-cc-1cs-ili9341   # plan + pins + optional fdtoverlay c
 ldto enable -n H40P_SPI_0_2CS_LCD_35
 sudo ldto enable --no-preflight …          # skip conflict gate AND chain check (not recommended)
 
-sudo ldto disable spi-cc-1cs-ili9341
+sudo ldto disable spi-cc-1cs-ili9341 spi-cc-1cs   # name the provider too to remove it
 ```
 
 **Autoload + clean apply:** `enable` expands `dt.deps`, then runs two gates
@@ -94,14 +94,40 @@ before touching configfs:
 1. **Conflicts** — the same check as `ldto conflicts` over the plan plus the
    currently applied overlays.
 2. **Chain preflight** — `fdtoverlay` of the new steps onto a live base:
-   `/sys/firmware/fdt` with the currently applied overlays re-applied in
-   `dt.deps` order (providers first).
+   `/sys/firmware/fdt` with the currently applied overlays re-applied in the
+   order they went in (providers first). It also refuses an overlay that
+   defines a label the tree already has: `fdtoverlay` and U-Boot accept that,
+   the running kernel does not. `ldto merge` and a reboot can apply it.
 
 If either gate fails it prints a `WARNING` (for the chain: `apply not clean
 at overlay '…'`, the plan, and the steps that would have succeeded) and
 **applies nothing**. An unreadable `/sys/firmware/fdt` is a failed preflight
 too. `--no-preflight` skips **both** gates. If configfs fails mid-chain after
-preflight, overlays applied in *this* command are rolled back.
+preflight, overlays applied in *this* command are rolled back. After each
+step `ldto` checks that the kernel really took the overlay, because the
+configfs `status` can read `applied` after a refusal.
+
+A device overlay whose bus is off applies cleanly and does nothing. `enable`
+and `merge` warn (`... is under ..., which is disabled`). The overlays here
+bring their bus in through `dt.deps`; with one of your own, name the bus
+first: `ldto enable i2c-ao my-rtc`.
+
+### Removing overlays: newest first
+
+`disable` removes only what you name. A bus that `enable` brought in for a
+device stays until you name it.
+
+The kernel undoes overlapping overlays newest first. Two overlays overlap when
+both change the same node, or one changes a node above or below the other's.
+`/aliases` and the label list count, so overlays that share no pin can still
+overlap: `uart-a` and `i2c-ao` both add an alias.
+
+- Name several overlays in any order; `disable` removes the newest first.
+- If one you did not name is in the way, `disable` names it and removes
+  nothing. Disable that one first, or name both.
+- Do not `rmdir` the configfs directory by hand. When the kernel refuses, the
+  directory still goes, and the overlay stays in the live tree until reboot
+  with no name to remove it by. `ldto status` reports such an overlay.
 
 A cycle in `dt.deps`, or a provider chain deeper than 16, is reported as a
 `WARNING` and the command fails.
@@ -110,8 +136,8 @@ Hardware overlays can wedge the system if removed while in use — disable
 carefully.
 
 GPIO interrupts come from a small pool of SoC channels (8 on Amlogic GXL).
-On a kernel older than the Libre Computer `linux-6.18.y-lc` with
-`6e51d0c3f6005` / `f4db5b4c75fb0`, a removed overlay's interrupt keeps its
+On a kernel without the Libre Computer fix (`6e51d0c3f6005` /
+`f4db5b4c75fb0` in `linux-6.18.y-lc`; `linux-7.4.y-lc` has it), a removed overlay's interrupt keeps its
 channel, so applying and removing many overlays that use a GPIO interrupt
 (touch controllers, `gpio-key-*`, `pps-gpio`, CAN/Ethernet chips) in one boot
 can use the pool up: the next one fails to probe (`irq_meson_gpio: No channel
@@ -131,10 +157,23 @@ ldto conflicts spi-cc-1cs-enc28j60 spi-cc-1cs-ili9341
 ```
 
 - **Occupancy** — every resolved header pin and which overlays claim it  
-- **Conflicts** — same pin claimed by overlays that are **not** in a
-  provider→consumer relationship (shared SPI bus pins between a bus
-  overlay and its device are OK; two independent devices on the same pins
-  are not)
+- **Conflicts** — the same pin, or the same resource token, claimed by
+  overlays that are **not** in a provider→consumer relationship (shared SPI
+  bus pins between a bus overlay and its device are OK; two independent
+  devices on the same pins are not)
+
+Resource tokens cover what is not a pin: a controller only one overlay may
+configure (`bus:pwm_AO_ab`), an I2C address, a label, an `/aliases` name. They
+come from the `Resource-*` header lines and from the overlay body
+([overlays.md](overlays.md#resource-tokens)).
+
+**One provider per controller.** Two overlays that each set up the same
+controller do not add up: the second is ignored at run time, or replaces the
+first after a merge. For both outputs of a PWM controller use the combined
+overlay (`pwm-ao-6`, `pwm-ef`), not the two single ones.
+
+A legacy name (a symlink, such as `spicc` for `spi-cc-1cs`) is the same overlay
+as its target in every command.
 
 Exit status `2` if conflicts are reported.
 
@@ -166,7 +205,13 @@ exist (run `merge` first).
 
 **Which DT boots:** U-Boot loads the override DTB if it exists, else its own
 built-in DT. The override is a self-contained copy; it does not follow later
-changes to the built-in DT (or to the NOR overlays U-Boot applies to it).
+changes to the built-in DT (or to the overlays U-Boot applies to it).
+
+**Overlays U-Boot applies** (`overlays=` in the board configuration) skip the
+gates described here. U-Boot adds missing providers, but it does **not** check
+for conflicts, and an overlay it cannot find is skipped with a console message
+only. Check the list first with `ldto conflicts A B C`. With an override in
+place these overlays do not reach Linux at all.
 
 **Merge record:** every override ldto writes carries `/chosen` properties:
 `libretech,ldto-merged` (the overlays merged, in order),
@@ -189,7 +234,9 @@ against the overlays already merged** (runtime-only overlays are reported as
 "gone after reboot", not gated), then applied to a **temp** copy of the
 existing override -- or, with none, of this boot's DT with its per-boot
 `/chosen` values removed (`kaslr-seed`, `rng-seed`, `u-boot,version`, the EFI
-`linux,uefi-*` and kexec entries). Only if **every** step succeeds is the
+`linux,uefi-*` and kexec entries) and U-Boot's own DT fix-ups undone from the
+record U-Boot leaves of them (without that record, `merge` warns that this
+boot's values are frozen in). Only if **every** step succeeds is the
 stamped result installed to the ESP; otherwise `WARNING: merge aborted — ESP
 override not modified`.
 
@@ -290,7 +337,8 @@ with `H40P_SPI_0_1CS` on one board works with it on all of them.
 
 Grammar: `H40P_<SLOT>[_<DEVICE>]`, where `<SLOT>` is a row above and
 `_<DEVICE>` names what sits on that slot (`_DEV` for spidev, a panel or
-sensor). Three rules follow, and `make check` enforces all of them:
+sensor). Three rules follow. `make check-overlay-pins` enforces the first two
+and `make check` the third:
 
 - **Shared by at least two boards, at identical pins.** A key exists only
   when two or more boards (two `dt/` trees -- revisions sharing one `dt/`
@@ -317,8 +365,6 @@ DSI_0_LCD_7_RPI    dsi-rpi-7inch
 ```
 
 Use `ldto list` / `ldto info <alias>` for the board’s actual mapping.
-Some PWM controllers expose two outputs via different overlays — only
-enable one unless you know the board’s map.
 
 ## Dependencies (dt.deps)
 

@@ -9,6 +9,8 @@
  * Pins (Header.Pin  Name  Pad  Ref — cross-ref gpio.map):
  *   7J1.32   GPIOA_11      G22     GPIOA_11
  *
+ * Resource-provides: bus:pwm_ef
+ *
  * Notes:
  * PWM E on GPIOX_16 is NC, PWM F on GPIOA_11
  */

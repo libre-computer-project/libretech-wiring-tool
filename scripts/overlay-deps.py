@@ -272,7 +272,9 @@ def provider_score(
 ) -> tuple:
     """Higher is better. Prefer pure bus overlays with enough CS, exact match."""
     enough = 1 if provides_n >= need_n else 0
-    pure = 1 if _PURE_BUS.match(name) else 0
+    # i2c-<anything> matches _PURE_BUS, device overlays included: a fan
+    # controller on I2C outranked pwm-a-fan as the provider of label:fan0
+    pure = 1 if _PURE_BUS.match(name) and not _COMBO.search(name) else 0
     combo = 0 if _COMBO.search(name) else 1
     hw = 0 if re.search(r"gpio|spigpio", name, re.I) else 1
     canon = 0 if is_alias else 1

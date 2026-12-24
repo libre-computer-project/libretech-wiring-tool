@@ -9,6 +9,8 @@
  * Pins (Header.Pin  Name  Pad  Ref — cross-ref gpio.map):
  *   7J1.21   GPIOH_5       W38     SPI_B_MISO
  *
+ * Resource-provides: bus:pwm_ef
+ *
  * Notes:
  * pwm_e on GPIOX_16 is NC, pwm_f on GPIOH_5
  */

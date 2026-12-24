@@ -208,6 +208,12 @@ class Resolver:
     def gpio_pad(self, ctrl: str, args: list[int]) -> str | None:
         props = self.t.nodes.get(ctrl, {})
         compat = " ".join(strings(props.get("compatible", "")))
+        # Only the SoC's own banks lead to SoC pads. An I2C or MCU GPIO
+        # expander's line 0 is not GPIOZ_0 (a DSI panel's display_mcu was read
+        # as the Ethernet MDIO pads).
+        up = " ".join(strings(self.t.nodes.get(self.t.parent(ctrl), {}).get("compatible", "")))
+        if "pinctrl" not in compat + " " + up:
+            return None
         if self.family == "rockchip":
             label = self.t.label_of.get(ctrl, "")
             m = re.match(r"gpio(\d)$", label)
@@ -241,6 +247,23 @@ class Resolver:
             if pad:
                 pads.add(pad)
             i += 1 + n
+        return pads
+
+    def dai_pads(self, path: str) -> set[str]:
+        """Pads of the audio controllers a sound card's links name: the card
+        overlay plays on them though the base DTB is what muxes them."""
+        pads: set[str] = set()
+        for ph in cells(self.t.nodes.get(path, {}).get("sound-dai", "")):
+            dai = self.t.by_phandle.get(ph)
+            if dai is None or not self.enabled(dai):
+                continue
+            # every state, not only "default": an I2S driver selects its own
+            # by name when a stream starts (rk3399's "bclk_on")
+            for k, v in self.t.nodes[dai].items():
+                if re.match(r"pinctrl-\d+$", k):
+                    for pc in cells(v):
+                        if pc in self.t.by_phandle:
+                            pads |= self.pinctrl_pads(self.t.by_phandle[pc])
         return pads
 
     def enabled(self, path: str) -> bool:
@@ -669,7 +692,7 @@ def check_board(board: Path, roots, linux: Path, stats: dict) -> None:
                 # "stale" asks whether anything muxes the pad once the chain
                 # is applied -- including what the base already had enabled
                 # on a node the overlay only adjusts (uart2 is the console).
-                whole |= res.node_pads(p)
+                whole |= res.node_pads(p) | res.dai_pads(p)
             for path, pads in collisions(res, mine, own):
                 stats["collide"] += 1
                 print(f"COLLIDE: {board.name}/{stem}: muxes {pads}, which {path} "
@@ -724,6 +747,7 @@ SELF_TEST_DTS = """/dts-v1/;
 / {
 	compatible = "x";
 	pinctrl {
+		compatible = "x,pinctrl";
 		uart_a_pins: uart-a {
 			mux {
 				groups = "uart_tx_a", "uart_rx_a";
@@ -786,7 +810,7 @@ def self_test() -> int:
          collisions(Resolver("meson", Tree(parse_dts(
              '/ {\n\tbus {\n\t\tstatus = "disabled";\n\t\tdev {\n'
              '\t\t\tcs-gpios = <0x05 0x0c 0x00>;\n\t\t};\n\t};\n'
-             '\tgpio {\n\t\tgpio-controller;\n\t\t#gpio-cells = <0x02>;\n'
+             '\tgpio {\n\t\tcompatible = "x,pinctrl";\n\t\tgpio-controller;\n\t\t#gpio-cells = <0x02>;\n'
              '\t\tphandle = <0x05>;\n\t};\n};\n')), {}, ({}, {12: "GPIOX_14"})),
              [], {"GPIOX_14"}), []),
         ("undocumented header pad fires",
@@ -808,6 +832,18 @@ def self_test() -> int:
         ("null placeholder in cs-gpios does not end the list",
          Resolver("meson", tree, {}, ({}, {12: "GPIOX_14", 9: "GPIOA_9"}))
          .gpio_prop_pads("<0x00>, <0x05 0x09 0x01>"), {"GPIOA_9"}),
+        ("a GPIO expander's line is no SoC pad",
+         Resolver("meson", Tree(parse_dts(
+             '/ {\n\tmcu {\n\t\tcompatible = "x,panel-mcu";\n\t\tgpio-controller;\n'
+             '\t\t#gpio-cells = <0x02>;\n\t\tphandle = <0x05>;\n\t};\n};\n')),
+             {}, ({}, {0: "GPIOZ_0"})).gpio_prop_pads("<0x05 0x00 0x01>"), set()),
+        ("a card's DAI pads count in whatever state the I2S driver selects",
+         Resolver("rockchip", Tree(parse_dts(
+             '/ {\n\tcard {\n\t\tsound-dai = <0x01>;\n\t};\n'
+             '\ti2s {\n\t\tphandle = <0x01>;\n\t\tpinctrl-0 = <0x02>;\n'
+             '\t\tpinctrl-names = "bclk_on";\n\t};\n'
+             '\tbus {\n\t\tphandle = <0x02>;\n\t\trockchip,pins = <0x03 0x19 0x01 0x08>;\n\t};\n};\n')),
+             {}, None).dai_pads("/card"), {"GPIO3_D1"}),
         ("pad the package lacks fires (S805X has no GPIOX_17/18)",
          set(missing_pads({"GPIOX_17", "GPIOX_8", "TEST_N"},
                           {"GPIOX_8", "GPIOX_16", "GPIOAO_2"})), {"GPIOX_17"}),

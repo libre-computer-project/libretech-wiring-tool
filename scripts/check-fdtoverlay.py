@@ -34,14 +34,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 LC = ROOT / "libre-computer"
 
-# Relative to a kernel build O=... or /usr/lib/linux-image-* layout.
-DEFAULT_DTB_HINTS = (
-    # arm64 kernel O= trees (common on fleet build hosts)
-    "build/lc618/x86_64-arm64/arch/arm64/boot/dts",
-    "build/lc618/x86_64-arm64/arch/arm64/boot/dts/amlogic",  # also try parent
-    # armhf (H3)
-    "build/lc618/x86_64-armhf-linux-6.18.y-lc/arch/arm/boot/dts",
-)
+# Where `make base-dtbs` puts every board's base DTB.
+BASE_DTB_DIR = ROOT / "build" / "base-dtb"
 
 
 def warn(msg: str) -> None:
@@ -156,13 +150,7 @@ def home_paths() -> list[Path]:
         if part:
             add(Path(part))
 
-    home = Path.home()
-    for rel in DEFAULT_DTB_HINTS:
-        add(home / rel)
-        # if hint is .../boot/dts/amlogic, also parent .../boot/dts
-        p = home / rel
-        if p.name in ("amlogic", "allwinner", "rockchip"):
-            add(p.parent)
+    add(BASE_DTB_DIR)
 
     # Kernel package layouts (host may be multi-arch)
     for pattern in (

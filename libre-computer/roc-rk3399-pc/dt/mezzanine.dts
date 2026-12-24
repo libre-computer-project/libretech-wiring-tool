@@ -105,7 +105,11 @@
 					rockchip,pins = <1 RK_PC1 RK_FUNC_GPIO &pcfg_pull_none>;
 				};
 
-				pcie_perst: pcie-perst {
+				/*
+				 * Its own name: the base DTB has a pcie_perst, and the
+				 * kernel refuses a label or phandle defined twice.
+				 */
+				mezzanine_perst: mezzanine-perst {
 					rockchip,pins = <4 RK_PD1 RK_FUNC_GPIO &pcfg_pull_none>;
 				};
 			};
@@ -125,7 +129,7 @@
 			ep-gpios = <&gpio4 RK_PD1 GPIO_ACTIVE_HIGH>;
 			num-lanes = <4>;
 			pinctrl-names = "default";
-			pinctrl-0 = <&pcie_perst>;
+			pinctrl-0 = <&mezzanine_perst>;
 			vpcie3v3-supply = <&vcc3v3_pcie>;
 			vpcie1v8-supply = <&vcc1v8_pmu>;
 			vpcie0v9-supply = <&vcca_0v9>;

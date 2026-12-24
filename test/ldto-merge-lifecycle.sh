@@ -9,14 +9,14 @@
 # proc/device-tree, and giving every boot a new boot_id and an empty /run.
 #
 # Needs: built overlays for aml-s905x-cc (make BOARD_NAME=aml-s905x-cc) and the
-# board's base DTB (LWT_BASE_DTB, default: the lc618 kernel build tree).
+# board's base DTB (LWT_BASE_DTB, default: the one `make base-dtbs` makes).
 # Exit 0 = every case passed, 1 = a case failed, 0 with SKIP = no base DTB.
 
 set -u
 
 cd "$(readlink -f "$(dirname "${BASH_SOURCE[0]}")")/.."
 LDTO=$PWD/ldto
-BASE=${LWT_BASE_DTB:-$HOME/build/lc618/x86_64-arm64/arch/arm64/boot/dts/amlogic/meson-gxl-s905x-libretech-cc.dtb}
+BASE=${LWT_BASE_DTB:-$PWD/build/base-dtb/amlogic/meson-gxl-s905x-libretech-cc.dtb}
 if [ ! -f "$BASE" ]; then
 	echo "SKIP: no base DTB at $BASE (set LWT_BASE_DTB)"
 	exit 0
@@ -336,7 +336,8 @@ check "debugfs: a clean overlay still merges" rc_is 0
 
 # --- runtime (configfs) against what this boot's DT already holds ----------
 CFG=$S/sys/kernel/config/device-tree/overlays
-fake_active() { mkdir -p "$CFG/$1"; echo applied > "$CFG/$1/status"; }
+# The sleep keeps the directory times, which are the apply order, apart.
+fake_active() { mkdir -p "$CFG/$1"; echo applied > "$CFG/$1/status"; sleep 0.02; }
 run reset
 boot
 run merge spi-cc-1cs-ili9341
@@ -356,6 +357,74 @@ run disable spi-cc-1cs
 check "disable of a provider an active overlay needs: refused" says "'spi-cc-1cs' is required by active overlay 'spi-cc-1cs-enc28j60'"
 check "...and nothing removed" [ -d "$CFG/spi-cc-1cs" ]
 rm -rf "$CFG"
+
+# --- one overlay under two names: spicc is a symlink to spi-cc-1cs ---------
+fake_active spicc
+run enable --dry-run spi-cc-1cs-ili9341
+check "a provider active under its legacy name satisfies the consumer" rc_is 0
+run active spi-cc-1cs
+check "active finds it by its canonical name" rc_is 0
+run active spicc
+check "...and by the legacy one" rc_is 0
+run disable spi-cc-1cs
+check "disable finds the overlay under the name it went in with" says "Overlay spicc: "
+fake_active spi-cc-1cs-ili9341
+run disable spicc
+check "...and a consumer still protects it" says "'spi-cc-1cs' is required by active overlay 'spi-cc-1cs-ili9341'"
+rm -rf "$CFG"
+
+# --- removal order: the kernel undoes the newer of two overlapping overlays first
+mkdir -p "$S/shim-rmdir"
+# a kernel that lets go: its own list shrinks with the configfs directory
+printf '#!/bin/sh\nfor d; do rm -r "$d" || exit 1; [ -n "$STUCK" ] || /bin/rmdir "$LIVE/$(ls "$LIVE" | tail -1)"; done\n' > "$S/shim-rmdir/rmdir"
+chmod +x "$S/shim-rmdir/rmdir"
+export LIVE="$S/sys/firmware/devicetree/overlays"
+fake_live() { rm -rf "$LIVE"; mkdir -p "$LIVE"; for n; do mkdir "$LIVE/$n"; done; }
+fake_active uart-a
+fake_active i2c-ao
+fake_live 1 2
+run disable uart-a
+check "disable under a later overlay that changed the same node: refused" rc_is 1
+check "...naming it and the node" says "'uart-a' cannot go before 'i2c-ao', which was applied after it: both change /aliases"
+check "...nothing removed" [ -d "$CFG/uart-a" ]
+PATH="$S/shim-rmdir:$PATH" run disable uart-a i2c-ao
+check "naming both: removed" rc_is 0
+check "...newest first" bash -c "printf '%s' \"\$1\" | grep ': removed' | head -1 | grep -q i2c-ao" _ "$OUT"
+fake_active pwm-a
+fake_active spi-cc-1cs
+fake_live 1 2
+PATH="$S/shim-rmdir:$PATH" run disable pwm-a
+check "an older overlay that shares no node with the newer one: removed" rc_is 0
+STUCK=1 PATH="$S/shim-rmdir:$PATH" run disable spi-cc-1cs
+check "configfs dropped it but the kernel kept it: an error, not 'removed'" says "the kernel kept it"
+check "...exit status says so" rc_is 1
+run status
+check "status counts an overlay with no handle left" says "1 more than listed"
+rm -rf "$CFG" "$LIVE"
+
+run merge spicc-ili9341
+check "merge by legacy name records the canonical ones" [ "$(chosen libretech,ldto-merged)" = "spi-cc-1cs spi-cc-1cs-ili9341" ]
+fdtput -ts "$OVR" /chosen libretech,ldto-merged spicc spicc-ili9341
+run merge spi-cc-1cs-ili9341
+check "a record holding legacy names still matches" says "nothing to do"
+run reset
+boot
+
+# --- what the kernel refuses, and what it accepts to no effect -------------
+mkov test-dup-label '			uart_AO: test-h { };'
+VENDOR=$V run enable --dry-run test-dup-label
+check "enable of an overlay defining a label the tree has: refused" rc_is 1
+check "...naming it" says "defines label(s) this boot's tree already has (uart_AO)"
+VENDOR=$V run merge --dry-run test-dup-label
+check "merge of it is not refused for that" rc_is 0
+mkov test-dead 'soc { bus@c8100000 { i2c@500 { rtc@68 { compatible = "dallas,ds3231"; reg = <0x68>; }; }; }; };'
+VENDOR=$V run enable --dry-run test-dead
+check "a device under a disabled bus: still applies" rc_is 0
+check "...with a warning naming the bus" says "rtc@68 is under /soc/bus@c8100000/i2c@500, which is disabled"
+VENDOR=$V run merge --dry-run test-dead
+check "merge warns the same" says "which is disabled"
+VENDOR=$V run enable --dry-run i2c-ao test-dead
+check "with the bus overlay first: no warning" bash -c "! printf '%s' \"\$1\" | grep -q 'which is disabled'" _ "$OUT"
 
 # --- the bootloader does not load the override -----------------------------
 run merge pwm-a

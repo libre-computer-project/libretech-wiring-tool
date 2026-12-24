@@ -59,12 +59,12 @@ else
   DEPS_FILES := $(addprefix libre-computer/,$(addsuffix /dt.deps,$(DEPS_BOARDS)))
 endif
 
-.PHONY : clean install-lgpio install-ldto install deps check check-strict check-fdtoverlay check-conflicts check-pinmux check-rails check-self-test check-overlay-pins check-overlay-schema check-ldto
+.PHONY : clean install-lgpio install-ldto install deps check check-strict check-fdtoverlay check-conflicts check-pinmux check-rails check-self-test check-overlay-pins check-overlay-schema check-ldto check-stacking base-dtbs
 
 # Integrity + gpio.map accuracy (lgpio pinout). Warnings only — does not fail the build.
 # Use `make check-strict` or scripts/* --strict in CI if desired.
-# fdtoverlay smoke needs base DTBs: set LWT_DTB_DIR or rely on auto-search
-# (e.g. ~/build/lc618/x86_64-arm64/arch/arm64/boot/dts). Missing bases SKIP.
+# fdtoverlay smoke needs base DTBs: `make base-dtbs LINUX=<kernel tree>` makes
+# them, or set LWT_DTB_DIR. Missing bases SKIP under check and fail check-strict.
 # check-conflicts: host ldto pin/resource matrix (no board); || true under make check.
 # check-pinmux: gpio.map Desc vs the SoC pinctrl driver's mux table. Needs a
 # kernel source tree (--linux, else auto-search) and walks it, so it is NOT in
@@ -80,6 +80,11 @@ endif
 # header, and against the SoC package's real pads. Needs base DTBs and, for
 # Amlogic pinctrl group tables, a kernel tree -- so like check-pinmux it is
 # not in `check`; its self-test is.
+# check-stacking: every pair of overlays on every board -- do two contend for
+# something ldto's conflict gate does not see -- and each overlay against the
+# kernel's own run-time rules. Same needs as check-overlay-pins.
+CHECK_STACKING := python3 scripts/check-stacking.py
+LINUX_ARG := $(if $(LINUX),--linux $(LINUX))
 CHECK_LWT := python3 scripts/check-lwt.py
 CHECK_OVERLAY_PINS := python3 scripts/check-overlay-pins.py
 # check-overlay-schema: dt-validate (dtschema) per overlay against the kernel's
@@ -128,6 +133,7 @@ check-self-test:
 	$(CHECK_PINMUX) --self-test
 	$(CHECK_FDT) --self-test
 	$(CHECK_OVERLAY_PINS) --self-test
+	$(CHECK_STACKING) --self-test
 	$(CHECK_OVERLAY_SCHEMA) --self-test
 	$(VERIFY_GPIO) --self-test
 
@@ -147,7 +153,13 @@ check-rails:
 	$(CHECK_PINMUX) $(CHECK_PINMUX_ARGS) --rails
 
 check-overlay-pins:
-	$(CHECK_OVERLAY_PINS) $(CHECK_PINMUX_ARGS)
+	$(CHECK_OVERLAY_PINS) $(CHECK_PINMUX_ARGS) $(LINUX_ARG)
+
+check-stacking: $(DTOS) $(DEPS_FILES)
+	$(CHECK_STACKING) $(CHECK_PINMUX_ARGS) $(LINUX_ARG)
+
+base-dtbs:
+	python3 scripts/base-dtbs.py $(LINUX_ARG)
 
 check-overlay-schema:
 	$(CHECK_OVERLAY_SCHEMA) $(CHECK_PINMUX_ARGS) --schema "$(SCHEMA)"
@@ -155,7 +167,7 @@ check-overlay-schema:
 check-strict:
 	$(CHECK_LWT) $(CHECK_LWT_ARGS) --strict
 	$(CHECK_PINMUX) $(CHECK_PINMUX_ARGS) --rails
-	$(CHECK_FDT) $(CHECK_FDT_ARGS) --strict
+	$(CHECK_FDT) $(CHECK_FDT_ARGS) --strict --require-base
 	$(CHECK_CONFLICTS) $(CHECK_CONFLICTS_ARGS)
 
 deps: $(DEPS_FILES)

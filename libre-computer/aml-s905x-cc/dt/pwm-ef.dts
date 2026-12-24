@@ -9,7 +9,7 @@
  * Pins (Header.Pin  Name  Pad  Ref — cross-ref gpio.map):
  *   7J1.32   GPIOX_16      A3      WIFI_32K
  *   7J1.35   GPIOX_7       C1      WIFI_WAKE_HOST
- * Resource-provides: pwm_ef.ch0@7J1-32, pwm_ef.ch1@7J1-35
+ * Resource-provides: pwm_ef.ch0@7J1-32, pwm_ef.ch1@7J1-35, bus:pwm_ef
  */
 /dts-v1/;
 /plugin/;

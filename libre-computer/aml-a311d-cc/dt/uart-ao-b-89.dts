@@ -9,6 +9,8 @@
  * Pins (Header.Pin  Name  Pad  Ref — cross-ref gpio.map):
  *   7J1.8    GPIOAO_8      AT42    GPIOAO_8/JTAG_TDI
  *   7J1.10   GPIOAO_9      AT44    GPIOAO_9/JTAG_TDO
+ *
+ * Resource-provides: bus:uart_AO_B
  */
 /dts-v1/;
 /plugin/;

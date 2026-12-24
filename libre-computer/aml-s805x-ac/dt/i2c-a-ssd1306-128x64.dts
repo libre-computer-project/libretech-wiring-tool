@@ -8,6 +8,8 @@
  *
  * Requires: i2c-a
  *
+ * Resource-provides: i2c:i2c_A@0x3c
+ *
  * Notes:
  * Please update the AML-S805X-AC firmware to the latest version.
  */

@@ -11,7 +11,7 @@
  *   7J1.5    GPIOAO_2      AU40    I2C_AO_M0_SCL
  *
  * Requires: i2c-ao
- * Resource-provides: emc2301-fan
+ * Resource-provides: emc2301-fan, label:fan0
  * Resource-requires: bus:i2c_AO
  *
  * Notes:

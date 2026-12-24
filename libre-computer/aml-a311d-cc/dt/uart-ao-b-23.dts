@@ -9,6 +9,8 @@
  * Pins (Header.Pin  Name  Pad  Ref — cross-ref gpio.map):
  *   7J1.3    GPIOAO_3      BF13    I2C_AO_M0_SDA
  *   7J1.5    GPIOAO_2      AU40    I2C_AO_M0_SCL
+ *
+ * Resource-provides: bus:uart_AO_B
  */
 /dts-v1/;
 /plugin/;

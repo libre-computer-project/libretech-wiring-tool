@@ -8,6 +8,8 @@
  *
  * Pins (Header.Pin  Name  Pad  Ref — cross-ref gpio.map):
  *   7J1.32   GPIOX_16      A3      WIFI_32K
+ *
+ * Resource-provides: bus:pwm_ef, pwm_ef.ch0@7J1-32
  */
 /dts-v1/;
 /plugin/;

@@ -24,7 +24,7 @@ From this tree:
 ```bash
 make BOARD_NAME=aml-s905x-cc    # build overlays for one board
 make check                      # maps/headers + fdtoverlay smoke (warnings)
-# Base DTBs for smoke: LWT_DTB_DIR=~/build/lc618/x86_64-arm64/arch/arm64/boot/dts
+# The apply checks need base DTBs: make base-dtbs LINUX=<kernel source tree>
 sudo make install               # → /opt/librecomputer/libretech-wiring-tool/
 ```
 
@@ -34,7 +34,7 @@ run from `/opt/librecomputer/libretech-wiring-tool/`.
 ## Prerequisites
 
 - Libre Computer board (DMI `board_vendor` / `board_name`)
-- Libre Computer [OS image](http://distro.libre.computer/ci/) or Raspbian
+- Libre Computer OS image (see [libre.computer](https://libre.computer)) or Raspbian
   adapted with [libretech-raspbian-portability](https://github.com/libre-computer-project/libretech-raspbian-portability.git)
 - Android, Armbian, CoreELEC, LibreELEC, Lakka are not supported
 
@@ -68,7 +68,9 @@ ldto list
 ldto info spi-cc-1cs
 ldto enable --dry-run spi-cc-1cs-ili9341
 sudo ldto enable spi-cc-1cs-ili9341    # auto-applies bus deps
+sudo ldto disable spi-cc-1cs-ili9341   # the bus stays until you name it too
 ldto conflicts spi-cc-1cs-enc28j60 spi-cc-1cs-ili9341
+sudo ldto merge spi-cc-1cs-ili9341     # keep it: applies from the next boot
 ```
 
 ## Documentation

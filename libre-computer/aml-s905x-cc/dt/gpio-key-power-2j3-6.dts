@@ -8,6 +8,8 @@
  *
  * Pins (Header.Pin  Name  Pad  Ref — cross-ref gpio.map):
  *   2J3.6    GPIOH_6       N20     I2S-AM-CLK
+ *
+ * Resource-provides: label:gpio_keys
  */
 /dts-v1/;
 /plugin/;

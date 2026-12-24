@@ -14,6 +14,8 @@
  *
  * Resource-requires: bus:pwm_cd
  *
+ * Resource-provides: label:fan0
+ *
  * Notes:
  *   pwm_cd is disabled in the base DTB; without pwm-c-x5 the fan has no PWM.
  */

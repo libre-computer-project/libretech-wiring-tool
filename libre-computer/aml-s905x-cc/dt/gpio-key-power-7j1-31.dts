@@ -8,6 +8,8 @@
  *
  * Pins (Header.Pin  Name  Pad  Ref — cross-ref gpio.map):
  *   7J1.31   GPIOX_18      B7      BT_WAKE_HOST
+ *
+ * Resource-provides: label:gpio_keys
  */
 /dts-v1/;
 /plugin/;

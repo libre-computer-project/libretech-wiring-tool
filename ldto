@@ -27,6 +27,7 @@ fi
 LDTO_SYSROOT=${LDTO_SYSROOT:-}
 PATH_OF_CONFIG=$LDTO_SYSROOT/sys/kernel/config/device-tree/overlays
 PATH_OF_DT=$LDTO_SYSROOT/sys/firmware/fdt
+PATH_OF_LIVE=$LDTO_SYSROOT/sys/firmware/devicetree/overlays
 PATH_OF_PROC_DT=$LDTO_SYSROOT/proc/device-tree
 PATH_OF_RUN=$LDTO_SYSROOT/run/ldto
 PATH_OF_BOOT_ID=$LDTO_SYSROOT/proc/sys/kernel/random/boot_id
@@ -161,10 +162,30 @@ LDTO_getDTAlias()
 	fi
 }
 
+# Canonical overlay behind a name, or nothing when the name is not an alias.
+# Two kinds of alias: a dt.map key (H40P_*), and a legacy name -- a symlink to
+# another overlay in the same directory (spicc -> spi-cc-1cs). One overlay
+# under two names would conflict with itself. A symlink into another board's
+# directory shares a source file; it is this board's own overlay, not an alias.
 LDTO_getAliasDT()
 {
-	if [[ -v "MAP_ALIAS_DT[$1]" ]]; then
-		echo "${MAP_ALIAS_DT[$1]}"
+	local n="$1" real= f t i
+	if [[ -v "MAP_ALIAS_DT[$n]" ]]; then
+		real="${MAP_ALIAS_DT[$n]}"
+		n="$real"
+	fi
+	for i in 1 2 3 4; do
+		f="$PATH_DTBO/$n.dts"
+		[ -L "$f" ] || f="$PATH_DTBO/$n.dtbo"
+		[ -L "$f" ] || break
+		t=$(readlink "$f")
+		case "$t" in */*) break ;; esac
+		t=${t%.dts}
+		n=${t%.dtbo}
+		real="$n"
+	done
+	if [ -n "$real" ]; then
+		echo "$real"
 	fi
 }
 
@@ -249,7 +270,9 @@ LDTO_collectOverlayPins()
 	local comments
 	comments=$(LDTO_extractHeaderComments "$dts")
 
-	# Structured Pins: 7J1.19  GPIOX_8 ... / J1.18  GPIO3_A5 ...
+	# Structured Pins rows: 7J1.19  GPIOX_8 ... / J1.18  GPIO3_A5 ...
+	# A row starts its line and its second word is a pad name in capitals, so
+	# a sentence about a pin ("... so J1.22 stays free") claims nothing.
 	# Header names follow gpio.map column 1: optional digit prefix + J + digits
 	# (7J1, 2J3, 9J1, J1, J12, ...). The leading class keeps it off the tail
 	# of a longer word (e.g. "PJ1.2").
@@ -258,9 +281,8 @@ LDTO_collectOverlayPins()
 			line = $0
 			# strip leading "* " from comment extract if present
 			sub(/^[[:space:]]+/, "", line)
-			if (match(line, /(^|[^A-Za-z0-9_])[0-9]*[Jj][0-9]+\.[0-9]+[[:space:]]+[A-Za-z0-9_*]+/)) {
+			if (match(line, /^[0-9]*[Jj][0-9]+\.[0-9]+[[:space:]]+[A-Z][A-Z0-9_]+[*]?([[:space:]]|$)/)) {
 				tok = substr(line, RSTART, RLENGTH)
-				sub(/^[^0-9Jj]/, "", tok)
 				split(tok, a, /[\.[:space:]]+/)
 				# a[1]=7J1 a[2]=19 a[3]=GPIOX_8
 				if (a[1] != "" && a[2] != "" && a[3] != "")
@@ -435,7 +457,7 @@ LDTO_chainPreflight()
 		return 1
 	fi
 
-	local tmpdir current next i dto dtbo_file err
+	local tmpdir current next i dto dtbo_file err dup
 	local -a applied=()
 	tmpdir=$(mktemp -d /tmp/ldto-preflight.XXXXXX) || return 1
 	LDTO_CLEANUP+=("$tmpdir")
@@ -456,6 +478,20 @@ LDTO_chainPreflight()
 			return 1
 		fi
 		next="$tmpdir/step-$i.dtb"
+		# fdtoverlay lets an overlay define a label again; the kernel does
+		# not (add_changeset_property: -EINVAL), so enable would fail after
+		# a clean preflight. merge is not affected.
+		if [ "${LDTO_PREFLIGHT_KERNEL:-0}" = "1" ]; then
+			dup=$(comm -12 \
+				<(fdtget -p "$dtbo_file" /__symbols__ 2>/dev/null | sort) \
+				<(fdtget -p "$current" /__symbols__ 2>/dev/null | sort) | paste -sd' ' -)
+			if [ -n "$dup" ]; then
+				echo "WARNING: apply not clean at overlay '$dto' (step $((i + 1))/${#chain[@]}): it defines label(s) this boot's tree already has ($dup), which the kernel refuses at run time -- ldto merge and a reboot can apply it" >&2
+				rm -rf "$tmpdir"
+				rm -f "$out_dtb"
+				return 1
+			fi
+		fi
 		err=$(fdtoverlay -i "$current" -o "$next" "$dtbo_file" 2>&1) || {
 			echo "WARNING: apply not clean at overlay '$dto' (step $((i + 1))/${#chain[@]})" >&2
 			echo "WARNING: autoload plan: ${chain[*]}" >&2
@@ -488,8 +524,11 @@ LDTO_rollbackConfigFS()
 	for ((i=${#items[@]}-1; i>=0; i--)); do
 		dto="${items[i]}"
 		if [ -e "$PATH_OF_CONFIG/$dto" ]; then
-			rmdir "$PATH_OF_CONFIG/$dto" 2>/dev/null || true
-			echo "Overlay $dto: rolled back" >&2
+			if LDTO_removeOne "$dto"; then
+				echo "Overlay $dto: rolled back" >&2
+			else
+				echo "WARNING: Overlay $dto: could not be rolled back; reboot to clear it" >&2
+			fi
 		fi
 	done
 }
@@ -497,14 +536,111 @@ LDTO_rollbackConfigFS()
 # Basenames of configfs overlays with status "applied" (one per line).
 LDTO_listAppliedOverlays()
 {
+	# Oldest first: a configfs directory keeps the time it was made, and the
+	# kernel only removes in the reverse of that order (LDTO_removalBlocker).
 	local d st
 	[ -d "$PATH_OF_CONFIG" ] || return 0
-	for d in "$PATH_OF_CONFIG"/*; do
-		[ -e "$d" ] || continue
-		st=$(tr -d '\n' < "$d/status" 2>/dev/null || echo unknown)
+	while IFS= read -r d; do
+		[ -n "$d" ] || continue
+		st=$(tr -d '\n' < "$PATH_OF_CONFIG/$d/status" 2>/dev/null || echo unknown)
 		[ "$st" = "applied" ] || continue
-		basename "$d"
+		echo "$d"
+	done < <(ls -1tr -- "$PATH_OF_CONFIG" 2>/dev/null)
+}
+
+# How many overlays the kernel itself holds; empty where it does not say.
+# configfs is no witness: a refused apply can read "applied", and rmdir
+# succeeds, dropping the only handle, when the kernel refused the removal.
+LDTO_liveCount()
+{
+	[ -d "$PATH_OF_LIVE" ] || return 0
+	find "$PATH_OF_LIVE" -mindepth 1 -maxdepth 1 -type d | wc -l
+}
+
+# Remove one configfs overlay and check that the kernel let go of it.
+# Returns 1 if rmdir failed, 2 if the overlay is stuck in the live tree.
+LDTO_removeOne()
+{
+	local before after
+	before=$(LDTO_liveCount)
+	rmdir "$PATH_OF_CONFIG/$1" 2>/dev/null || return 1
+	after=$(LDTO_liveCount)
+	[ -z "$before" ] || [ "$after" -lt "$before" ] || return 2
+	return 0
+}
+
+# Nodes an active overlay changes, one path per line, as the kernel counts
+# them: every node it adds or sets a property on, /__symbols__ included when
+# the overlay defines labels. Usage: LDTO_touchedNodes CONFIGFS_NAME
+LDTO_touchedNodes()
+{
+	local blob t label rest p
+	blob=$(mktemp /tmp/ldto-blob.XXXXXX) || return 1
+	LDTO_CLEANUP+=("$blob")
+	# What was applied, not what the package holds now.
+	cat "$PATH_OF_CONFIG/$1/dtbo" > "$blob" 2>/dev/null
+	if [ ! -s "$blob" ]; then
+		p=$(LDTO_getDTBO "$1")
+		[ -n "$p" ] && cat "$p" > "$blob"
+	fi
+	LDTO_dtbFlat "$blob" | awk -F'\t' '
+	$1 == "P" && $2 ~ /^\/[^\/]+$/ && $3 == "target-path" { gsub(/"/, "", $4); base[$2] = $4; next }
+	$1 == "P" && $2 == "/__fixups__" {
+		n = split($4, w, /"/)
+		for (i = 1; i <= n; i++)
+			if (split(w[i], q, ":") == 3 && q[2] == "target") base[q[1]] = "&" $3
+		next
+	}
+	$1 == "P" && $2 == "/__symbols__" { symbols = 1; next }
+	match($2, /^\/[^\/]+\/__overlay__/) {
+		frag = substr($2, 1, RLENGTH - 12)
+		sub_ = substr($2, RLENGTH + 1)
+		if ($1 == "N") { if (sub_ != "") { node[$2] = frag SUBSEP sub_; par = $2; sub(/\/[^\/]*$/, "", par); inner[par] = 1 } }
+		else if ($3 != "phandle" && $3 != "linux,phandle" && $3 != "name") set[$2] = frag SUBSEP sub_
+	}
+	END {
+		for (k in node) if (!(k in inner)) set[k] = node[k]
+		for (k in set) { split(set[k], q, SUBSEP); if (q[1] in base) print base[q[1]] q[2] }
+		if (symbols) print "/__symbols__"
+	}' | while IFS= read -r t; do
+		case "$t" in
+		"&"*)
+			label=${t#&}; rest=
+			case "$label" in */*) rest=/${label#*/}; label=${label%%/*} ;; esac
+			p=$(tr -d '\0' < "$LDTO_SYSROOT/proc/device-tree/__symbols__/$label" 2>/dev/null)
+			[ -n "$p" ] || p=$(fdtget -ts "$PATH_OF_DT" /__symbols__ "$label" 2>/dev/null)
+			echo "${p:-&$label}$rest"
+			;;
+		//*) echo "${t#/}" ;;
+		*) echo "$t" ;;
+		esac
+	done | sort -u
+	rm -f "$blob"
+}
+
+# The kernel removes an overlay only while no later one touches a node it
+# touched, or one above or below it (drivers/of/overlay.c). Asked anyway it
+# refuses, but configfs has dropped the handle by then: the overlay stays in
+# the live tree until reboot. So find the overlay in the way beforehand.
+# Usage: LDTO_removalBlocker NAME LATER... -- prints "LATER NODE" or nothing
+LDTO_removalBlocker()
+{
+	local name="$1" l hit
+	shift
+	[ $# -gt 0 ] || return 0
+	local mine
+	mine=$(LDTO_touchedNodes "$name")
+	for l in "$@"; do
+		hit=$({ sed 's/^/A\t/' <<<"$mine"; LDTO_touchedNodes "$l" | sed 's/^/B\t/'; } | awk -F'\t' '
+		$2 == "" { next }
+		$1 == "A" { a[$2] = 1; next }
+		{ for (p in a) if (p == $2 || p == "/" || $2 == "/" || index(p, $2 "/") == 1 || index($2, p "/") == 1) { print p; exit } }')
+		if [ -n "$hit" ]; then
+			echo "$l $hit"
+			return 0
+		fi
 	done
+	return 0
 }
 
 # Overlays merged into the DT this system booted (from its record), one per
@@ -514,9 +650,25 @@ LDTO_bootedMerged()
 {
 	local m
 	m=$(LDTO_bootedChosen "$LDTO_PROP_MERGED")
-	if [ -n "$m" ]; then
-		printf '%s\n' $m
-	fi
+	# canonical names: a record written before ldto resolved legacy names
+	# (spicc) must match the same overlay's present name
+	for m in $m; do
+		LDTO_canonName "$m"
+	done
+	return 0
+}
+
+# Configfs directory of an applied overlay, given its canonical name. It is
+# another name only when the overlay went in under a legacy one.
+LDTO_activeDir()
+{
+	local a
+	while IFS= read -r a; do
+		if [ -n "$a" ] && [ "$(LDTO_canonName "$a")" = "$1" ]; then
+			echo "$a"
+			return 0
+		fi
+	done < <(LDTO_listAppliedOverlays)
 	return 0
 }
 
@@ -548,6 +700,7 @@ LDTO_planToApply()
 				continue
 			fi
 		fi
+		[ -z "$(LDTO_activeDir "$dto")" ] || continue
 		printf '%s\n' "$dto"
 	done
 }
@@ -618,6 +771,34 @@ LDTO_enableGateConflicts()
 	return 0
 }
 
+# Devices the new overlays add below a node that stays disabled. They apply
+# cleanly and never probe, which looks like broken hardware: an RTC overlay
+# without the I2C bus overlay. dt.deps prevents it for the shipped overlays; a
+# user's own has no entry there. A warning, not a refusal: the bus may follow.
+# Usage: LDTO_warnDeadDevices BEFORE.dtb AFTER.dtb
+LDTO_warnDeadDevices()
+{
+	{
+		LDTO_dtbFlat "$1" | sed 's/^/A\t/'
+		LDTO_dtbFlat "$2" | sed 's/^/B\t/'
+	} | awk -F'\t' '
+	$1 == "A" { if ($2 == "N") pre[$3] = 1; next }
+	$2 == "P" && $4 == "status" && $5 ~ /disabled/ { off[$3] = 1 }
+	$2 == "P" && $4 == "compatible" && !($3 in pre) { dev[++n] = $3 }
+	END {
+		for (i = 1; i <= n; i++) {
+			if (dev[i] in off) continue
+			p = dev[i]
+			while (sub(/\/[^\/]*$/, "", p) && p != "")
+				if (p in off) {
+					printf "WARNING: %s is under %s, which is disabled: it will not start until an overlay enables that node\n", dev[i], p
+					break
+				}
+		}
+	}' >&2
+	return 0
+}
+
 # R2(b): fdtoverlay plan steps that are not already applied, against
 # firmware FDT + re-applied current actives (not stock FDT alone).
 # Usage: LDTO_enableLivePreflight name1 [name2...]   (canonical plan seq)
@@ -660,12 +841,13 @@ LDTO_enableLivePreflight()
 		return 0
 	fi
 
-	if ! LDTO_chainPreflight "$live" "$out" "${to_apply[@]}"; then
+	if ! LDTO_PREFLIGHT_KERNEL=1 LDTO_chainPreflight "$live" "$out" "${to_apply[@]}"; then
 		rm -f "$live" "$out"
 		echo "WARNING: enable aborted — chain does not apply cleanly to live tree (firmware + actives)" >&2
 		echo "WARNING: new steps: ${to_apply[*]}" >&2
 		return 1
 	fi
+	LDTO_warnDeadDevices "$live" "$out"
 	rm -f "$live" "$out"
 	return 0
 }
@@ -842,7 +1024,7 @@ LDTO_enable()
 	# Global, so an interrupt (LDTO_onSignal) can roll this command back too.
 	LDTO_APPLIED_NOW=()
 	local -n applied_now=LDTO_APPLIED_NOW
-	local status
+	local status live_before
 	for dto in "${seq[@]}"; do
 		LDTO_APPLYING=
 		if LDTO_listHas "$dto" "${booted[@]}"; then
@@ -870,7 +1052,13 @@ LDTO_enable()
 				return 1
 			fi
 		fi
+		status=$(LDTO_activeDir "$dto")
+		if [ -n "$status" ]; then
+			echo "Overlay $dto: already active (as '$status')" >&2
+			continue
+		fi
 		LDTO_APPLYING=$dto
+		live_before=$(LDTO_liveCount)
 		if ! mkdir "$PATH_OF_CONFIG/$dto" 2>/dev/null; then
 			echo "WARNING: apply not clean — cannot create configfs node for '$dto'" >&2
 			echo "WARNING: autoload plan: ${seq[*]}" >&2
@@ -889,8 +1077,12 @@ LDTO_enable()
 			fi
 			return 1
 		fi
-		# Kernel configfs status is only "applied" or "unapplied" (of/configfs.c).
+		# Kernel configfs status is only "applied" or "unapplied" (of/configfs.c),
+		# and a refused apply that could not be undone still reads "applied".
 		status=$(tr -d '\n' < "$PATH_OF_CONFIG/$dto/status" 2>/dev/null || echo unknown)
+		if [ "$status" = "applied" ] && [ -n "$live_before" ] && [ "$(LDTO_liveCount)" -le "$live_before" ]; then
+			status="refused by the kernel (see dmesg)"
+		fi
 		echo "Overlay $dto: $status" >&2
 		if [ "$status" = "applied" ]; then
 			applied_now+=("$dto")
@@ -924,8 +1116,9 @@ LDTO_disable()
 	case "$1" in
 		--help|-h)
 			echo "$0 disable OVERLAY [OVERLAY...]" >&2
-			echo "  Removes runtime (configfs) overlays, consumers first. Refuses overlays" >&2
-			echo "  merged into this boot's DT, and providers an active overlay still needs." >&2
+			echo "  Removes runtime (configfs) overlays, newest first. Refuses overlays merged" >&2
+			echo "  into this boot's DT, providers an active overlay still needs, and an" >&2
+			echo "  overlay a later one changed the same nodes after (the kernel's rule)." >&2
 			return 0
 			;;
 	esac
@@ -970,6 +1163,16 @@ LDTO_disable()
 		done
 	fi
 
+	# An overlay that went in under a legacy name is removed under that name;
+	# the provider guard below compares canonical names.
+	local -a removing=("${to_remove[@]}")
+	for ((i=0; i<${#to_remove[@]}; i++)); do
+		if [ ! -e "$PATH_OF_CONFIG/${to_remove[i]}" ]; then
+			s=$(LDTO_activeDir "${to_remove[i]}")
+			[ -z "$s" ] || to_remove[i]=$s
+		fi
+	done
+
 	# Check everything before removing anything: a merged overlay is not a
 	# runtime one, and a provider must not go while an active consumer that
 	# needs it stays (the device would lose its bus).
@@ -996,20 +1199,53 @@ LDTO_disable()
 	done
 	for a in "${actives[@]}"; do
 		[ -n "$a" ] || continue
-		LDTO_listHas "$a" "${to_remove[@]}" && continue
+		s=$(LDTO_canonName "$a")
+		LDTO_listHas "$s" "${removing[@]}" && continue
 		deps_out=$(LDTO_planSequence "$a" 2>/dev/null) || continue
 		mapfile -t deps <<<"$deps_out"
 		for d in "${deps[@]}"; do
-			if [ "$d" != "$a" ] && LDTO_listHas "$d" "${to_remove[@]}"; then
+			if [ "$d" != "$s" ] && LDTO_listHas "$d" "${removing[@]}"; then
 				echo "WARNING: '$d' is required by active overlay '$a'; disable '$a' first, or name both -- nothing removed" >&2
 				return 1
 			fi
 		done
 	done
 
-	LDTO_REMOVED_NOW=()
+	# Newest first, whatever order they were named in; a leftover directory
+	# that is not applied has no place in that order and goes last.
+	local -a order=() later=()
+	for ((i=${#actives[@]}-1; i>=0; i--)); do
+		a=${actives[i]}
+		[ -n "$a" ] || continue
+		if LDTO_listHas "$a" "${to_remove[@]}"; then
+			order+=("$a")
+			d=$(LDTO_removalBlocker "$a" "${later[@]}")
+			if [ -n "$d" ]; then
+				echo "WARNING: '$a' cannot go before '${d%% *}', which was applied after it: both change ${d#* }, and the kernel only undoes the newer one first; disable '${d%% *}' first, or name both -- nothing removed" >&2
+				return 1
+			fi
+		else
+			later+=("$a")
+		fi
+	done
 	for dto in "${to_remove[@]}"; do
-		if ! rmdir "$PATH_OF_CONFIG/$dto" 2>/dev/null; then
+		LDTO_listHas "$dto" "${order[@]}" || order+=("$dto")
+	done
+	to_remove=("${order[@]}")
+
+	LDTO_REMOVED_NOW=()
+	local rc
+	for dto in "${to_remove[@]}"; do
+		rc=0
+		if LDTO_listHas "$dto" "${actives[@]}"; then
+			LDTO_removeOne "$dto" || rc=$?
+		else
+			rmdir "$PATH_OF_CONFIG/$dto" 2>/dev/null || rc=1
+		fi
+		if [ "$rc" -eq 2 ]; then
+			echo "WARNING: Overlay $dto: the kernel kept it (see dmesg) and it can no longer be removed by name; reboot to clear it${LDTO_REMOVED_NOW[0]:+; already removed: ${LDTO_REMOVED_NOW[*]}}" >&2
+			return 1
+		elif [ "$rc" -ne 0 ]; then
 			echo "WARNING: Overlay $dto: remove failed (still in use or kernel rejected rmdir?)${LDTO_REMOVED_NOW[0]:+; already removed: ${LDTO_REMOVED_NOW[*]}}" >&2
 			return 1
 		fi
@@ -1024,14 +1260,12 @@ LDTO_status()
 {
 	# R9: only status=applied (not leftover unapplied dirs)
 	echo "#Overlays active (status=applied):" >&2
-	local i st merged
-	if [ -d "$PATH_OF_CONFIG" ]; then
-		for i in "$PATH_OF_CONFIG"/*; do
-			[ -e "$i" ] || continue
-			st=$(tr -d '\n' < "$i/status" 2>/dev/null || echo unknown)
-			[ "$st" = "applied" ] || continue
-			basename "$i"
-		done
+	local merged n live
+	LDTO_listAppliedOverlays
+	n=$(LDTO_listAppliedOverlays | wc -l)
+	live=$(LDTO_liveCount)
+	if [ -n "$live" ] && [ "$live" -gt "$n" ]; then
+		echo "WARNING: the kernel holds $live runtime overlay(s), $((live - n)) more than listed: removed out of order, they stay in the live tree until reboot" >&2
 	fi
 	merged=$(LDTO_bootedChosen "$LDTO_PROP_MERGED")
 	echo "#Merged into this boot's DT: ${merged:-none recorded}" >&2
@@ -1059,26 +1293,13 @@ LDTO_active()
 			return 1
 		fi
 		LDTO_loadMap
-		local query dto_real i found st
+		local query dto_real
 		for query in "$@"; do
 			dto_real=$(LDTO_getAliasDT "$query")
 			if [ -n "$dto_real" ]; then
 				query="$dto_real"
 			fi
-			found=0
-			for i in "$PATH_OF_CONFIG"/*; do
-				[ -e "$i" ] || continue
-				if [ "$query" = "$(basename "$i")" ]; then
-					st=$(tr -d '\n' < "$i/status" 2>/dev/null || echo unknown)
-					if [ "$st" = "applied" ]; then
-						found=1
-						break
-					fi
-				fi
-			done
-			if [ "$found" -eq 0 ]; then
-				return 1
-			fi
+			[ -n "$(LDTO_activeDir "$(LDTO_canonName "$query")")" ] || return 1
 		done
 		return 0
 	fi
@@ -2103,6 +2324,10 @@ LDTO_merge()
 			read -r -a rec <<<"$rec_out"
 		fi
 	fi
+	# canonical names, as LDTO_bootedMerged: an older record may hold legacy ones
+	for ((r=0; r<${#rec[@]}; r++)); do
+		rec[r]=$(LDTO_canonName "${rec[r]}")
+	done
 	for dto in "${rec[@]}"; do
 		if [ -n "$(LDTO_getDTBO "$dto")" ]; then
 			rec_ok+=("$dto")
@@ -2141,6 +2366,7 @@ LDTO_merge()
 	local act listed
 	while IFS= read -r act; do
 		[ -n "$act" ] || continue
+		act=$(LDTO_canonName "$act")
 		listed=0
 		for r in "${rec[@]}" "${seq[@]}"; do
 			if [ "$r" = "$act" ]; then
@@ -2217,6 +2443,7 @@ LDTO_merge()
 		echo "WARNING: merge aborted — ESP override not modified" >&2
 		return 1
 	fi
+	LDTO_warnDeadDevices "$base_dtb" "$out"
 	if [ "$check" -eq 1 ] && ! LDTO_mergeAfterCheck "$base_dtb" "${new[@]}"; then
 		rm -f "$out" "$base_tmp"
 		echo "WARNING: merge aborted — after-check findings above; ESP override not modified (--no-check merges anyway)" >&2

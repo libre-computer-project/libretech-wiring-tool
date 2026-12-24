@@ -9,7 +9,7 @@
  * Pins (Header.Pin  Name  Pad  Ref — cross-ref gpio.map):
  *   7J1.11   GPIOAO_8*     F17     I2SOUT-CH23
  *   7J1.12   GPIOAO_6      C11     PWM_F
- * Resource-provides: pwm_AO_ab.ch0@7J1-11, pwm_AO_ab.ch1@7J1-12
+ * Resource-provides: pwm_AO_ab.ch0@7J1-11, pwm_AO_ab.ch1@7J1-12, bus:pwm_AO_ab
  * Resource-revokes: cec_AO
  */
 /dts-v1/;
