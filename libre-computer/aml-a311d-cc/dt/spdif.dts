@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+/*
+ * Copyright (c) 2026 Da Xue <da@libre.computer>
+ * Author: Da Xue <da@libre.computer>
+ */
+/*
+ * Summary: S/PDIF output on Header 7J1 Pin 32
+ *
+ * Pins (Header.Pin  Name  Pad  Ref — cross-ref gpio.map):
+ *   7J1.32   GPIOA_11      G22     GPIOA_11
+ *
+ * Resource-provides: bus:spdifout_a
+ *
+ * Notes:
+ *   A logic-level 3.3 V signal, for an optical transmitter or a HAT with its
+ *   own driver; a coaxial output needs a divider or a transformer.
+ *
+ *   The board's sound card already has the output (SPDIFOUT_A); this only
+ *   connects the pin. The sound profile's SPDIF output plays to it. By hand:
+ *   "FRDDR_C SRC 1 EN Switch" on, "FRDDR_C SINK 1 SEL" "OUT 3",
+ *   "SPDIFOUT_A SRC SEL" "IN 2", "SPDIFOUT_A Playback Switch" on, then play
+ *   to device 2 of the card.
+ *
+ *   It needs a base device tree with that output. Apply it at boot
+ *   (`ldto merge`): the controller reads its pins only when it probes.
+ */
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "libre-computer,aml-a311d-cc",
+		"libretech,aml-a311d-cc",
+		"libre-computer,aml-s905d3-cc",
+		"libretech,aml-s905d3-cc",
+		"amlogic,a311d",
+		"amlogic,g12b",
+		"amlogic,s905d3",
+		"amlogic,sm1";
+
+	fragment@0 {
+		target = <&spdifout_a>;
+
+		__overlay__ {
+			pinctrl-0 = <&spdif_out_a11_pins>;
+			pinctrl-names = "default";
+		};
+	};
+};
