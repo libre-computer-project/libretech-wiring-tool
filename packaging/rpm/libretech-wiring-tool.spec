@@ -65,6 +65,14 @@ cp -a %{lc_stage}/. %{buildroot}/
 %preun -n libre-computer-gpio
 if [ "$1" -eq 0 ]; then /usr/sbin/alternatives --remove lgpio %{lc_prefix}/lgpio || :; fi
 
+# The CM4 IO boards' dt/ was a link to the module's and is now a directory, which rpm does not put in a link's place.
+%pretrans -n libre-computer-dtoverlay -p <lua>
+for _, b in ipairs({"aml-a311d-cm-rpi-cm4-io", "aml-s905d3-cm-rpi-cm4-io"}) do
+  local p = "%{lc_prefix}/libre-computer/" .. b .. "/dt"
+  local st = posix.stat(p)
+  if st and st.type == "link" then os.remove(p) end
+end
+
 %post -n libre-computer-dtoverlay
 /usr/sbin/alternatives --install /usr/bin/ldto ldto %{lc_prefix}/ldto 50 || :
 
