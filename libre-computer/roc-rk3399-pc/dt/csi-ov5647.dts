@@ -82,6 +82,8 @@
 		target = <&isp0>;
 
 		__overlay__ {
+			/* the driver keeps the DRAM at 400 MHz or more while streaming */
+			rockchip,dmc-devfreq = <&dmc>;
 			status = "okay";
 
 			ports {
