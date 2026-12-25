@@ -232,6 +232,7 @@ dtodirs: boarddirs
 		if [ -L $$dtodir ]; then \
 			ln -fns $$(readlink $$dtodir) $(PREFIX)/$$dtodir; \
 		else \
+			if [ -L $(PREFIX)/$$dtodir ]; then rm -f $(PREFIX)/$$dtodir; fi; \
 			mkdir -p $(PREFIX)/$$dtodir; \
 		fi \
 	done
