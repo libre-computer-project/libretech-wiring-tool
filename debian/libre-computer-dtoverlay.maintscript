@@ -1,0 +1,4 @@
+# The CM4 IO boards' dt/ was a link to the module's; it is now a directory.
+# dpkg keeps such a link on upgrade and would unpack into the module's dt/.
+symlink_to_dir /opt/librecomputer/libretech-wiring-tool/libre-computer/aml-a311d-cm-rpi-cm4-io/dt ../aml-a311d-cm/dt
+symlink_to_dir /opt/librecomputer/libretech-wiring-tool/libre-computer/aml-s905d3-cm-rpi-cm4-io/dt ../aml-s905d3-cm/dt
