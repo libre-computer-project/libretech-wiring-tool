@@ -7,6 +7,10 @@
  * Summary: Disable the CVBS (composite video) output
  * Resource-provides: excl:display.cvbs
  * Resource-revokes: display:cvbs
+ *
+ * Notes:
+ *   For an older device tree, which has the output on.
+ *   A newer one has it off, and `cvbs` turns it on.
  */
 /dts-v1/;
 /plugin/;

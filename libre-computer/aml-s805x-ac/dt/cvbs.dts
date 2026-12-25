@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+/*
+ * Copyright (c) 2026 Da Xue <da@libre.computer>
+ * Author: Da Xue <da@libre.computer>
+ */
+/*
+ * Summary: Composite video (CVBS) output on the AV jack (V2) or the 2J2 pads (V1)
+ *
+ * Resource-provides: excl:display.cvbs
+ *
+ * Notes:
+ *   Off by default, because the system cannot tell whether a TV is
+ *   connected: with it on, a desktop or the console may use a screen that
+ *   is not there.
+ *   The V1 has pads and no jack: a connector must be soldered to 2J2.
+ *   Apply it at boot (`ldto merge`, or `overlays=cvbs` in the board
+ *   config): the display driver looks for its outputs only when it starts.
+ */
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "libre-computer,aml-s805x-ac",
+		"libretech,aml-s805x-ac",
+		"libre-computer,aml-s805x-ac-v2",
+		"libretech,aml-s805x-ac-v2",
+		"amlogic,s805x",
+		"amlogic,meson-gxl";
+
+	fragment@0 {
+		target-path = "/cvbs-connector";
+
+		__overlay__ {
+			status = "okay";
+		};
+	};
+};

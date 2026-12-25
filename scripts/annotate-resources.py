@@ -132,6 +132,9 @@ BOARD_ANNOTATIONS: dict[str, dict[str, dict[str, list[str]]]] = {
         "usb-device-mode": {
             "provides": ["excl:usb.dr_mode"],
         },
+        "cvbs": {
+            "provides": ["excl:display.cvbs"],
+        },
         "cvbs-disable": {
             "revokes": ["display:cvbs"],
             "provides": ["excl:display.cvbs"],

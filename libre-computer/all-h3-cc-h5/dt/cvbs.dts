@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+/*
+ * Copyright (c) 2026 Da Xue <da@libre.computer>
+ * Author: Da Xue <da@libre.computer>
+ */
+/*
+ * Summary: Composite video (CVBS) output on the AV jack
+ *
+ * Resource-provides: excl:display.cvbs
+ *
+ * Notes:
+ *   Off by default, because the system cannot tell whether a TV is
+ *   connected: with it on, a desktop or the console may use a screen that
+ *   is not there.
+ *   Apply it at boot (`ldto merge`, or `overlays=cvbs` in the board
+ *   config): the display driver looks for its outputs only when it starts.
+ */
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "libre-computer,all-h3-cc-h5",
+		"libretech,all-h3-cc-h5",
+		"libre-computer,all-h3-cc-h3",
+		"libretech,all-h3-cc-h3",
+		"libre-computer,all-h3-cc-h2p",
+		"libretech,all-h3-cc-h2p",
+		"allwinner,sun50i-h5",
+		"allwinner,sun8i-h3",
+		"allwinner,sun8i-h2-plus";
+
+	fragment@0 {
+		target = <&mixer1>;
+
+		__overlay__ {
+			status = "okay";
+		};
+	};
+
+	fragment@1 {
+		target = <&tcon1>;
+
+		__overlay__ {
+			status = "okay";
+		};
+	};
+
+	fragment@2 {
+		target = <&tve>;
+
+		__overlay__ {
+			status = "okay";
+		};
+	};
+};

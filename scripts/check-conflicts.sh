@@ -67,6 +67,7 @@ CASES_s905x_cc=(
 	"emc_stack|0|i2c-ao-emc2301|i2c-ao-emc2301-auto"
 	"i2c_uart_ok|0|i2c-ao|uart-a"
 	"cvbs_usb_ok|0|cvbs-disable|usb-device-mode"
+	"cvbs_on_and_off|2|cvbs|cvbs-disable"
 	"legacy_name_same_overlay|0|spicc|spi-cc-1cs"
 	"legacy_name_as_provider|0|spicc|spi-cc-1cs-ili9341"
 	"pwm_channels_one_pinmux|2|pwm-ao-a|pwm-ao-b-6"

@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+/*
+ * Copyright (c) 2026 Da Xue <da@libre.computer>
+ * Author: Da Xue <da@libre.computer>
+ */
+/*
+ * Summary: Composite video (CVBS) output on the AV jack
+ *
+ * Resource-provides: excl:display.cvbs
+ *
+ * Notes:
+ *   Off by default, because the system cannot tell whether a TV is
+ *   connected: with it on, a desktop or the console may use a screen that
+ *   is not there.
+ *   Apply it at boot (`ldto merge`, or `overlays=cvbs` in the board
+ *   config): the display driver looks for its outputs only when it starts.
+ */
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "libre-computer,aml-s905x-cc",
+		"libretech,aml-s905x-cc",
+		"libre-computer,aml-s905x-cc-v3",
+		"libretech,aml-s905x-cc-v3",
+		"amlogic,s905x",
+		"amlogic,meson-gxl";
+
+	fragment@0 {
+		target-path = "/cvbs-connector";
+
+		__overlay__ {
+			status = "okay";
+		};
+	};
+};
