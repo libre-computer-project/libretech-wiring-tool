@@ -4,7 +4,7 @@
  * Author: Da Xue <da@libre.computer>
  */
 /*
- * Summary: I2S1 as its own sound card, "H3/H5 I2S1 beacon" (card id beacon), a beacon sideband port
+ * Summary: I2S1 as its own sound card, "I2S1 beacon" (card id beacon), a beacon sideband port
  *
  * Requires: i2s-1
  *
@@ -59,7 +59,7 @@
 		__overlay__ {
 			beacon-i2s1-sound {
 				compatible = "audio-graph-card2";
-				label = "H3/H5 I2S1 beacon";
+				label = "I2S1 beacon";
 				links = <&beacon_i2s1_port>;
 
 				multi {
