@@ -4,7 +4,7 @@
  * Author: Da Xue <da@libre.computer>
  */
 /*
- * Summary: Composite video (CVBS) output on the AV jack (V2) or the 2J2 pads (V1)
+ * Summary: Composite video (CVBS) output on the AV jack (V2) or the 9J5 header (V1)
  *
  * Resource-provides: excl:display.cvbs
  *
@@ -12,7 +12,8 @@
  *   Off by default, because the system cannot tell whether a TV is
  *   connected: with it on, a desktop or the console may use a screen that
  *   is not there.
- *   The V1 has pads and no jack: a connector must be soldered to 2J2.
+ *   The V1 has a 4-pin header (9J5) and no jack: wire a connector to it.
+ *   Do not use 2J2, the 4-pin ADC header: its pin 1 is 5 V.
  *   Apply it at boot (`ldto merge`, or `overlays=cvbs` in the board
  *   config): the display driver looks for its outputs only when it starts.
  */
