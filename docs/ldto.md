@@ -44,12 +44,13 @@ scratch root.
 ldto list [--all|-a]
 ldto status
 ldto active [OVERLAY]
-ldto enable [--dry-run|-n] [--no-preflight] OVERLAY [OVERLAY...]
+ldto enable [--dry-run|-n] [--no-preflight] OVERLAY [pin=N|bcm=N|addr=0xHH] [OVERLAY...]
 ldto disable OVERLAY...
 ldto info OVERLAY|ALIAS...
-ldto conflicts [OVERLAY|ALIAS]...
+ldto conflicts [OVERLAY|ALIAS [pin=N|bcm=N|addr=0xHH]]...
+ldto hat-probe [--bus /dev/i2c-N | --file FILE]
 ldto current
-ldto merge [--dry-run|-n] [--force] [--no-check] OVERLAY...
+ldto merge [--dry-run|-n] [--force] [--no-check] OVERLAY [pin=N|bcm=N|addr=0xHH] [OVERLAY...]
 ldto show [OVERLAY|ALIAS]
 ldto diff
 ldto edit
@@ -150,6 +151,40 @@ available`, `-22`) until a reboot. Kernels with the fix give the channel back on
 removal, and show the pool in
 `/sys/kernel/debug/meson-gpio-intc/<controller>` (free / mapped /
 requested per channel).
+
+### Parameterized overlays (`pin=`, `bcm=`, `addr=`)
+
+`enable`, `merge`, and `conflicts` accept per-overlay parameters either
+space-separated (`ldto enable w1-gpio-7j1-7 pin=11`) or colon-separated
+(`w1-gpio-7j1-7:pin=11`):
+
+- `pin=<N>` / `pin=<HEADER>.<N>` — retarget a `gpios` overlay (`w1-gpio`,
+  `pps-gpio`) to another header pin; rewrites both the `gpios` cells (2-cell
+  Amlogic/Rockchip, 3-cell Allwinner) and `/__fixups__` across GPIO banks,
+  renames the node (`onewire-p11`), and refuses electrical hazards (`TEST_N`,
+  PMIC I2C, console UART). Overlays using SoC `interrupts-extended` are
+  refused.
+- `bcm=<N>` — Raspberry Pi BCM GPIO number (`0..27`), normalized to the
+  corresponding `pin=<P>` on `#rpi-header`.
+- `addr=<0xHH>` — retarget an I2C device overlay's 7-bit address (`0x03..0x77`),
+  renaming both the unit address (`rtc@69`) and `reg = <0x69>`.
+
+Parameterized merges are recorded as `overlay:key=val` in
+`/chosen/libretech,ldto-merged` and run through the full conflict gate and
+after-check.
+
+### hat-probe
+
+```bash
+ldto hat-probe [--bus /dev/i2c-N | --file FILE]
+```
+
+Read-only probe of a Raspberry Pi HAT EEPROM (24C32 at `0x50`). Reads
+`/sys/bus/i2c/devices/<bus>-0050/eeprom` first (when `at24` is bound), else
+performs a read-only 16-bit big-endian `I2C_RDWR` read via `i2ctransfer` or
+`python3`. Verifies the `R-Pi` v1 header and per-atom CRC16, prints vendor /
+product / PID / UUID, and suggests a matching `H40P_*` overlay without ever
+writing to EEPROM or applying an overlay.
 
 ### conflicts
 
@@ -365,8 +400,8 @@ with `H40P_SPI_0_1CS` on one board works with it on all of them.
 
 Grammar: `H40P_<SLOT>[_<DEVICE>]`, where `<SLOT>` is a row above and
 `_<DEVICE>` names what sits on that slot (`_DEV` for spidev, a panel or
-sensor). Three rules follow. `make check-overlay-pins` enforces the first two
-and `make check` the third:
+sensor). Naming rules enforced by `make check` (`check-lwt.py`) and
+`make check-overlay-pins`:
 
 - **Shared by at least two boards, at identical pins.** A key exists only
   when two or more boards (two `dt/` trees -- revisions sharing one `dt/`
@@ -376,9 +411,20 @@ and `make check` the third:
   slot's pins does not get that key. Its overlay is still there under its own
   name. For example, H3's SPI1 is on pins 22/32/36/37, so it has no
   `H40P_SPI_1_1CS`; `ldto enable spi-1-1cs` still works.
-- **Nothing outside these two families.** CPU operating points, NOR flash, a
-  carrier board, a debug UART, a camera bus or audio (I2S) are enabled by
-  overlay name and never get a `dt.map` key.
+- **Device / sensor suffix.** `UPPER_SNAKE` (`A-Z0-9_`), lowercase `x` only in
+  pixel dimensions (`128x64`, `240x240`). Prefer the IC/chip slug (`DS3231`,
+  `BME280`, `MCP2515_CAN0`); use a product slug only for multi-chip or
+  fixed-wiring HATs (`RPI_SENSE`, `PITFT22`, `LCD_35_WAVESHARE`). Role
+  suffixes: `_DEV` = userspace `spidev`, `_AUTO` = thermal/auto-controlled
+  variant.
+- **Length and cardinality.** Every key is at most 47 bytes (U-Boot
+  `BOARD_CONFIG_OV_NAME_LEN = 48`) and maps strictly 1:1 per board to a
+  canonical non-symlink overlay basename.
+- **Nothing outside the three namespaces.** Only `H40P_`, `DSI_<n>_`, and
+  `CSI_<n>_` keys belong in `dt.map`. CPU operating points, NOR flash, a
+  carrier board, a debug UART, a bare camera bus (`CSI_0_I2C`), or non-bus
+  GPIO overlays (`w1-gpio`, `pps-gpio`, `gpio-shutdown`) stay outside `dt.map`
+  under canonical silk-free basenames.
 
 ### DSI and CSI connectors
 
