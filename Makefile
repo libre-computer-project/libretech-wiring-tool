@@ -138,6 +138,7 @@ check-self-test:
 	$(CHECK_STACKING) --self-test
 	$(CHECK_OVERLAY_SCHEMA) --self-test
 	$(VERIFY_GPIO) --self-test
+	bash test/gpio/reset-pin.sh
 
 check-maps:
 	$(CHECK_LWT) $(CHECK_LWT_ARGS) || true

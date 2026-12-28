@@ -99,6 +99,21 @@ lgpio set --bias pull-down --drive push-pull 7J1_12=1
 unless held; `lgpio set` uses a short hold period for one-shot values.
 Do not use get/set as a tight control loop.
 
+### The reset pin (Le, Sweet and Das Potato, pin 15)
+
+Pin 15 on these boards is the SoC's `TEST_N`. While it is an input, a low level on
+it resets the board, and a level that stays low keeps the board in reset.
+
+| Command | On this pin |
+|---|---|
+| `get`, `watch` | refused |
+| `set -d open-drain`, `set -d open-source` | refused: they release a line by making it an input |
+| `set` | works, with a warning |
+| `info`, `pinmux`, `bcm` | print the warning on stderr |
+
+Only `lgpio` refuses. `gpioget`, `gpiomon` and other programs that open the line
+themselves still can make it an input. BCM 22 on a Raspberry Pi is this position.
+
 ### watch
 
 Edge monitoring via `gpiomon` (install `gpiod`).

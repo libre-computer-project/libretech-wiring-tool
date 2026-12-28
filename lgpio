@@ -198,6 +198,23 @@ LGPIO_getRpiHeader(){
 	echo "$h"
 }
 
+# True for a header pin wired to the SoC's TEST_N: while that pad is an input, a
+# low level on it resets the SoC, and a level that stays low holds it in reset.
+LGPIO_isResetPin(){
+	local name
+	name=$(grep -i "^$1$TAB_CHAR$2$TAB_CHAR" "$MAP_FILE" | head -n 1 | cut -f 6 -d "$TAB_CHAR")
+	[ "${name//\*}" = "TEST_N" ]
+}
+
+# Fail, saying why, when header $2 pin $3 must not become an input. $1 = caller.
+LGPIO_refuseResetPin(){
+	if LGPIO_isResetPin "$2" "$3"; then
+		echo "$1: refused: header $2 pin $3 is TEST_N. As an input, a low level on it resets the board." >&2
+		echo "  Use another pin for an input. This pin works as an output: $0 set $2_$3=1" >&2
+		return 1
+	fi
+}
+
 LGPIO_infoHelp(){
 	echo "$0 info [HEADER] PIN [TYPE[,TYPE...]]" >&2
 	echo "  TYPE: all (default), gpiod, or a column: header pin chip line sysfs name pad ref desc" >&2
@@ -233,6 +250,10 @@ LGPIO_info(){
 		exit 1
 	fi
 	
+	if LGPIO_isResetPin "$header" "$pin"; then
+		echo "WARNING: header $header pin $pin is TEST_N: use it only as an output. As an input, a low level on it resets the board." >&2
+	fi
+
 	if [ -z "$1" -o "${1,,}" = "all" ]; then
 		LGPIO_columnHeader | cut -f 3- -d "$TAB_CHAR" >&2
 		grep -i "^$header$TAB_CHAR$pin$TAB_CHAR" "$MAP_FILE" | cut -f 3- -d "$TAB_CHAR"
@@ -293,6 +314,7 @@ LGPIO_get(){
 		echo "$FUNCNAME: pin must be numeric." >&2
 		return 1
 	fi
+	LGPIO_refuseResetPin "$FUNCNAME" "$header" "$pin" || return 1
 	local gpiod chip line
 	gpiod=$(LGPIO_info $header $pin gpiod)
 	chip=$(printf '%s' "$gpiod" | cut -f1)
@@ -321,6 +343,7 @@ LGPIO_set(){
 	fi
 	local -a gs_opts=()
 	local -a pinargs=()
+	local drive="push-pull"
 	while [ $# -gt 0 ]; do
 		case "$1" in
 			-l|--active-low)
@@ -342,6 +365,7 @@ LGPIO_set(){
 					echo "$FUNCNAME: --drive needs a value" >&2
 					return 1
 				fi
+				drive="$2"
 				if [ "$(LGPIO_gpiodMajor)" = 2 ]; then
 					gs_opts+=("-d" "$2")
 				else
@@ -394,6 +418,10 @@ LGPIO_set(){
 				return 1
 				;;
 		esac
+		# Open-drain and open-source release the line by making it an input.
+		if [ "$drive" != "push-pull" ]; then
+			LGPIO_refuseResetPin "$FUNCNAME: --drive $drive" "$header" "$pin" || return 1
+		fi
 		local gpiod chip line
 		gpiod=$(LGPIO_info $header $pin gpiod)
 		chip=$(printf '%s' "$gpiod" | cut -f1)
@@ -663,6 +691,12 @@ LGPIO_pinmux(){
 	printf '%-6s %-4s %-14s %-8s %-14s %s\n' "Header" "Pin" "Name" "Pad" "Ref" "Functions (Desc)"
 	local filter="^$header$TAB_CHAR"
 	[ -n "$pin" ] && filter="^$header$TAB_CHAR$pin$TAB_CHAR"
+	local resetpin
+	for resetpin in ${pin:-$(grep -i "$filter" "$MAP_FILE" | cut -f 2 -d "$TAB_CHAR" | uniq)}; do
+		if LGPIO_isResetPin "$header" "$resetpin"; then
+			echo "WARNING: header $header pin $resetpin is TEST_N: use it only as an output. As an input, a low level on it resets the board." >&2
+		fi
+	done
 	grep -i "$filter" "$MAP_FILE" | while IFS=$'\t' read -r h p chip line sysfs name pad ref desc; do
 		# Desc often space-separated alt functions; show with " | "
 		local funcs
@@ -749,6 +783,7 @@ LGPIO_watch(){
 		echo "$FUNCNAME: pin must be numeric" >&2
 		return 1
 	fi
+	LGPIO_refuseResetPin "$FUNCNAME" "$header" "$pin" || return 1
 	local gpiod chip line
 	gpiod=$(LGPIO_info $header $pin gpiod)
 	chip=$(printf '%s' "$gpiod" | cut -f1)
