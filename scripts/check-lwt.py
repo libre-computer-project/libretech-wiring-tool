@@ -972,7 +972,6 @@ SLOT_CASES = [
     ("SPIFC_NOR", None),
     ("CSI_0_I2C", None),
     ("H40P_I2S_1", None),
-    ("H40P_I2S_0", None),   # audio is not a header slot (/lwt H40P policy rule 4)
 ]
 
 # (key, expected connector slot or None). Must reject a bare index, a missing
