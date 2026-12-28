@@ -36,8 +36,6 @@
 #                   Extension Interface sheet of each revision and confirmed
 #                   against a 600 dpi render of V1.1-A and V1.2A.
 #
-# Detail: rockchip/rk3399/schematics/roc-rk3399-pc-revision-differences.md
-#
 # Not an RPi pinout. EIGHT pin headers, read off the schematic by designator and
 # footprint, not off any summary:
 #

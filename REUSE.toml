@@ -62,6 +62,7 @@ SPDX-FileCopyrightText = "2021-2026 Libre Computer Project contributors"
 [[annotations]]
 path = [
     "node-red/package.json",
+    "node-red/examples/*.json",
     "node-red/.gitignore",
     "libre-computer/*/dt.deps",
     "libre-computer/*/dt.config",

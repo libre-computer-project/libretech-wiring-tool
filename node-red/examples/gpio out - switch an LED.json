@@ -1,0 +1,64 @@
+[
+  {
+    "id": "a1c0de0000000011",
+    "type": "tab",
+    "label": "gpio out: switch an LED"
+  },
+  {
+    "id": "a1c0de0000000012",
+    "type": "comment",
+    "z": "a1c0de0000000011",
+    "name": "Open the gpio out node and select a pin. Wire the LED and a resistor (1 kOhm) from that pin to GND.",
+    "info": "The pin is left alone until you press one of the two buttons.",
+    "x": 400,
+    "y": 60,
+    "wires": []
+  },
+  {
+    "id": "a1c0de0000000013",
+    "type": "inject",
+    "z": "a1c0de0000000011",
+    "name": "on",
+    "props": [{ "p": "payload" }],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "1",
+    "payloadType": "num",
+    "x": 130,
+    "y": 120,
+    "wires": [["a1c0de0000000015"]]
+  },
+  {
+    "id": "a1c0de0000000014",
+    "type": "inject",
+    "z": "a1c0de0000000011",
+    "name": "off",
+    "props": [{ "p": "payload" }],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "0",
+    "payloadType": "num",
+    "x": 130,
+    "y": 180,
+    "wires": [["a1c0de0000000015"]]
+  },
+  {
+    "id": "a1c0de0000000015",
+    "type": "lc-gpio-out",
+    "z": "a1c0de0000000011",
+    "name": "LED",
+    "pin": "",
+    "initial": "",
+    "drive": "push-pull",
+    "activeLow": false,
+    "x": 320,
+    "y": 150,
+    "wires": []
+  }
+]

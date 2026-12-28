@@ -45,7 +45,8 @@ make test       # host tests, no hardware
 make pack       # build/libre-computer-node-red-wiring-<version>.tgz
 ```
 
-On a board, with **nothing connected** to the pins named:
+`tools/load-test.sh <node> <red.js> <user dir>` checks that an installed package loads in
+that Node-RED; it needs no board. On a board, with **nothing connected** to the pins named:
 
 ```bash
 node tools/hardware.js 7J1-7 7J1-13

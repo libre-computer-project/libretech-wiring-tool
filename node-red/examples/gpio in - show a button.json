@@ -1,0 +1,46 @@
+[
+  {
+    "id": "a1c0de0000000001",
+    "type": "tab",
+    "label": "gpio in: show a button"
+  },
+  {
+    "id": "a1c0de0000000002",
+    "type": "comment",
+    "z": "a1c0de0000000001",
+    "name": "Open the gpio in node and select a pin. Wire the button between that pin and GND.",
+    "info": "The node uses the pin's own pull-up and is inverted, so a pressed button is 1.",
+    "x": 340,
+    "y": 60,
+    "wires": []
+  },
+  {
+    "id": "a1c0de0000000003",
+    "type": "lc-gpio-in",
+    "z": "a1c0de0000000001",
+    "name": "button",
+    "pin": "",
+    "bias": "up",
+    "debounce": 25,
+    "activeLow": true,
+    "initial": true,
+    "x": 130,
+    "y": 120,
+    "wires": [["a1c0de0000000004"]]
+  },
+  {
+    "id": "a1c0de0000000004",
+    "type": "debug",
+    "z": "a1c0de0000000001",
+    "name": "pressed",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": true,
+    "complete": "payload",
+    "targetType": "msg",
+    "x": 320,
+    "y": 120,
+    "wires": []
+  }
+]
