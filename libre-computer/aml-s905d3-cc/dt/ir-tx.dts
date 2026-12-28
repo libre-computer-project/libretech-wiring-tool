@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+/*
+ * Copyright (c) 2026 Da Xue <da@libre.computer>
+ * Author: Da Xue <da@libre.computer>
+ */
+/*
+ * Summary: IR Blaster TX output on Header 7J1 Pin 10
+ *
+ * Pins (Header.Pin  Name  Pad  Ref — cross-ref gpio.map):
+ *   7J1.10   GPIOAO_9      AT44    GPIOAO_9/JTAG_TDO
+ *
+ * Resource-provides: bus:ir_tx
+ *
+ * Notes:
+ *   Enables AO_IR_BLASTER (ir-tx@14c) with remote_out_ao_pins on GPIOAO_9
+ *   for an external IR LED driver circuit. Conflicts with uart-ao-b-89
+ *   (which also claims 7J1.10 / GPIOAO_9).
+ */
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "libre-computer,aml-s905d3-cc",
+		"libretech,aml-s905d3-cc",
+		"libre-computer,aml-s905d3-cc-v01",
+		"libretech,aml-s905d3-cc-v01",
+		"amlogic,s905d3",
+		"amlogic,sm1";
+
+	fragment@0 {
+		target = <&ir_tx>;
+
+		__overlay__ {
+			pinctrl-0 = <&remote_out_ao_pins>;
+			pinctrl-names = "default";
+			status = "okay";
+		};
+	};
+};

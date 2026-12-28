@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+/*
+ * Copyright (c) 2026 Da Xue <da@libre.computer>
+ * Author: Da Xue <da@libre.computer>
+ */
+/*
+ * Summary: Enable SM1 CoreSight A55 debug and ETMv4 trace nodes (open boot chain)
+ *
+ * Notes:
+ *   Enables all 16 CoreSight AMBA nodes (debug, CTI, ETMv4, replicator, TPIU,
+ *   ETB, funnel) in meson-sm1.dtsi. Disabled in the base DT until closed
+ *   vendor boot-chain safety is verified; use only on open boot-chain boards.
+ *   Apply at boot (`ldto merge`): AMBA PrimeCell IDs are probed at boot.
+ */
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "libre-computer,aml-s905d3-cc",
+		"libretech,aml-s905d3-cc",
+		"libre-computer,aml-s905d3-cc-v01",
+		"libretech,aml-s905d3-cc-v01",
+		"amlogic,s905d3",
+		"amlogic,sm1";
+
+	fragment@0 {
+		target-path = "/soc/debug@f5c10000";
+		__overlay__ { status = "okay"; };
+	};
+
+	fragment@1 {
+		target-path = "/soc/cti@f5c20000";
+		__overlay__ { status = "okay"; };
+	};
+
+	fragment@2 {
+		target = <&etm0>;
+		__overlay__ { status = "okay"; };
+	};
+
+	fragment@3 {
+		target-path = "/soc/debug@f5d10000";
+		__overlay__ { status = "okay"; };
+	};
+
+	fragment@4 {
+		target-path = "/soc/cti@f5d20000";
+		__overlay__ { status = "okay"; };
+	};
+
+	fragment@5 {
+		target = <&etm1>;
+		__overlay__ { status = "okay"; };
+	};
+
+	fragment@6 {
+		target-path = "/soc/debug@f5e10000";
+		__overlay__ { status = "okay"; };
+	};
+
+	fragment@7 {
+		target-path = "/soc/cti@f5e20000";
+		__overlay__ { status = "okay"; };
+	};
+
+	fragment@8 {
+		target = <&etm2>;
+		__overlay__ { status = "okay"; };
+	};
+
+	fragment@9 {
+		target-path = "/soc/debug@f5f10000";
+		__overlay__ { status = "okay"; };
+	};
+
+	fragment@10 {
+		target-path = "/soc/cti@f5f20000";
+		__overlay__ { status = "okay"; };
+	};
+
+	fragment@11 {
+		target = <&etm3>;
+		__overlay__ { status = "okay"; };
+	};
+
+	fragment@12 {
+		target-path = "/soc/replicator@f5801000";
+		__overlay__ { status = "okay"; };
+	};
+
+	fragment@13 {
+		target-path = "/soc/tpiu@f5802000";
+		__overlay__ { status = "okay"; };
+	};
+
+	fragment@14 {
+		target-path = "/soc/etb@f5803000";
+		__overlay__ { status = "okay"; };
+	};
+
+	fragment@15 {
+		target-path = "/soc/funnel@f5804000";
+		__overlay__ { status = "okay"; };
+	};
+};
