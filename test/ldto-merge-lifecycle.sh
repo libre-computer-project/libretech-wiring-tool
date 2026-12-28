@@ -862,6 +862,12 @@ check "param addr=0x69 via H40P alias resolves and merges cleanly" rc_is 0
 run merge H40P_I2C_1_DS3231 addr=0x80
 check "param addr=0x80 out of 7-bit range: refused" rc_is 1
 
+# I2C addr= with __local_fixups__ (wm8960@1a -> wm8960@1b on aml-a311d-cc)
+OUT=$(VENDOR=libre-computer BOARD=aml-a311d-cc "$LDTO" show i2s-a-wm8960 addr=0x1b 2>&1)
+RC=$?
+check "param addr=0x1b on wm8960 with __local_fixups__: succeeds" rc_is 0
+check "...renames wm8960@1a to wm8960@1b everywhere including __local_fixups__" bash -c 'printf "%s" "$1" | grep -q "wm8960@1b" && ! printf "%s" "$1" | grep -q "wm8960@1a"' _ "$OUT"
+
 # Allwinner 3-cell gpios (pio bank/pin/flags) parameterization check
 mkdir -p "$S/aw-tree/libre-computer/all-h3-cc-h3/dt"
 cp -f libre-computer/all-h3-cc-h3/gpio.map "$S/aw-tree/libre-computer/all-h3-cc-h3/gpio.map"
