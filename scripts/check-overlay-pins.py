@@ -379,9 +379,9 @@ def shared_findings(keypins: dict[str, dict[str, frozenset[int]]]) -> list[str]:
     the same board here."""
     out = []
     for key in sorted(keypins):
-        # DSI_<n> names that board's connector n. It is not a header
+        # DSI_<n> and CSI_<n> name that board's connector n, not a header
         # position shared across boards.
-        if lwt.dsi_slot(key):
+        if lwt.dsi_slot(key) or lwt.csi_slot(key):
             continue
         by = keypins[key]
         if len(by) < 2:

@@ -41,7 +41,7 @@ scratch root.
 ## Commands
 
 ```text
-ldto list
+ldto list [--all|-a]
 ldto status
 ldto active [OVERLAY]
 ldto enable [--dry-run|-n] [--no-preflight] OVERLAY [OVERLAY...]
@@ -50,7 +50,7 @@ ldto info OVERLAY|ALIAS...
 ldto conflicts [OVERLAY|ALIAS]...
 ldto current
 ldto merge [--dry-run|-n] [--force] [--no-check] OVERLAY...
-ldto show [OVERLAY]
+ldto show [OVERLAY|ALIAS]
 ldto diff
 ldto edit
 ldto reset
@@ -58,7 +58,9 @@ ldto reset
 
 ### list
 
-Prints available overlays (`.dtbo`, or `.dts` if not built):
+Prints canonical overlays (`.dtbo`, or `.dts` if not built). Same-dir legacy
+symlink aliases (e.g. `spicc` → `spi-cc-1cs`) are hidden by default and still
+accepted by every command; pass `--all` (`-a`) to include them:
 
 ```text
 OVERLAY                        ALIAS                    SUMMARY
@@ -352,8 +354,8 @@ with `H40P_SPI_0_1CS` on one board works with it on all of them.
 
 | Slot | Header pins (Raspberry Pi numbering) |
 |---|---|
-| `H40P_I2C_0` | 3 (SDA), 5 (SCL) |
-| `H40P_I2C_1` | 27 (SDA), 28 (SCL) |
+| `H40P_I2C_0` | 3 (SDA), 5 (SCL) -- Raspberry Pi calls this `i2c_arm` (`/dev/i2c-1`) |
+| `H40P_I2C_1` | 27 (SDA), 28 (SCL) -- Raspberry Pi calls this `i2c_vc` / HAT ID (`/dev/i2c-0`) |
 | `H40P_SPI_0_1CS` | 19 (MOSI), 21 (MISO), 23 (SCLK), 24 (CS0) |
 | `H40P_SPI_0_2CS` | as `_1CS`, plus 26 (CS1) |
 | `H40P_SPI_1_1CS` | 38 (MOSI), 40 (MISO), 12 (SCLK), 35 (CS0) -- the Pi's SPI1 pins, but not its signal order (Pi: 35 MISO, 40 SCLK, 12 CE0); a Pi SPI1 HAT does not work here |
@@ -378,15 +380,15 @@ and `make check` the third:
   carrier board, a debug UART, a camera bus or audio (I2S) are enabled by
   overlay name and never get a `dt.map` key.
 
-### DSI connectors
+### DSI and CSI connectors
 
-`DSI_<n>_<DEVICE>` names DSI connector `n` on that board, then the panel.
-`n` starts at 0. A second connector is `DSI_1`. The device token follows
-the LCD keys: size, then product (`LCD_7_RPI`). The key has no header pin
-set, and one board is enough to have it.
+`DSI_<n>_<DEVICE>` and `CSI_<n>_<SENSOR>` name DSI or CSI connector `n` on that
+board, then the panel or camera sensor (`n` starts at 0). Connector keys have
+no 40-pin header pin set and do not wait for a second board.
 
 ```
 DSI_0_LCD_7_RPI    dsi-rpi-7inch
+CSI_0_OV5647       csi-ov5647
 ```
 
 Use `ldto list` / `ldto info <alias>` for the board’s actual mapping.

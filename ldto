@@ -214,6 +214,21 @@ LDTO_getSummary()
 
 LDTO_list()
 {
+	local show_all=0
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--all|-a) show_all=1; shift ;;
+			--help|-h)
+				echo "$0 list [--all|-a]" >&2
+				echo "  List canonical overlays for this board (pass --all to include legacy symlink aliases)." >&2
+				return 0
+				;;
+			*)
+				echo "$FUNCNAME: unknown option '$1'" >&2
+				return 1
+				;;
+		esac
+	done
 	local dtbos
 	dtbos=$(ls "$PATH_DTBO"/*.dtbo 2>/dev/null || true)
 	if [ -z "$dtbos" ]; then
@@ -226,11 +241,22 @@ LDTO_list()
 	fi
 	LDTO_loadMap
 	printf '#%-28s %-24s %s\n' "OVERLAY" "ALIAS" "SUMMARY" >&2
-	local i dto alias summary dts
+	local i dto alias summary dts target
 	for i in $dtbos; do
 		dto=$(basename "$i")
 		dto=${dto%.dtbo}
 		dto=${dto%.dts}
+		# Hide same-dir legacy symlinks unless --all is passed; keep cross-board
+		# symlinks (../other-board/dt/...) since those are this board's own overlays.
+		if [ "$show_all" -eq 0 ]; then
+			if [ -L "$i" ]; then
+				target=$(readlink "$i")
+				case "$target" in */*) ;; *) continue ;; esac
+			elif [ -L "$PATH_DTBO/$dto.dts" ]; then
+				target=$(readlink "$PATH_DTBO/$dto.dts")
+				case "$target" in */*) ;; *) continue ;; esac
+			fi
+		fi
 		alias=$(LDTO_getDTAlias "$dto")
 		dts=$(LDTO_getDTS "$dto")
 		summary=""
@@ -2526,13 +2552,41 @@ LDTO_diff()
 
 LDTO_show()
 {
-	LDTO_checkOverrideDT
-	if [ -z "$1" ]; then
-		dtc -I dtb -O dts "$PATH_OF_DTB_OVERRIDE" 2> /dev/null | less
+	if [ $# -gt 1 ]; then
+		echo "$FUNCNAME: expected at most one overlay or alias argument" >&2
+		return 1
+	fi
+	if [ -z "${1:-}" ]; then
+		LDTO_checkOverrideDT
+		if [ -t 1 ]; then
+			dtc -I dtb -O dts "$PATH_OF_DTB_OVERRIDE" 2> /dev/null | less
+		else
+			dtc -I dtb -O dts "$PATH_OF_DTB_OVERRIDE" 2> /dev/null
+		fi
 	else
-		local dtbo_file=$(LDTO_getDTBO "$1")
-		if [ ! -z "$dtbo_file" ]; then
+		case "$1" in
+			--help|-h)
+				echo "$0 show [OVERLAY|ALIAS]" >&2
+				echo "  Decompile the next-boot override DTB (no arg) or one overlay's .dtbo." >&2
+				return 0
+				;;
+		esac
+		if ! LDTO_requireValidNames "$1"; then
+			return 1
+		fi
+		LDTO_loadMap
+		local dto="$1" dto_real dtbo_file
+		dto_real=$(LDTO_getAliasDT "$dto")
+		[ -n "$dto_real" ] && dto="$dto_real"
+		dtbo_file=$(LDTO_getDTBO "$dto")
+		if [ -z "$dtbo_file" ]; then
+			echo "Overlay $1: .dtbo not found under $PATH_DTBO" >&2
+			return 1
+		fi
+		if [ -t 1 ]; then
 			dtc -I dtb -O dts "$dtbo_file" 2> /dev/null | less
+		else
+			dtc -I dtb -O dts "$dtbo_file" 2> /dev/null
 		fi
 	fi
 }

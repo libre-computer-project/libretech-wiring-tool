@@ -872,7 +872,13 @@ _UART_PINS = re.compile(r"^UART_P(\d+)_P(\d+)$")
 _PWM_PIN = re.compile(r"^PWM_P(\d+)$")
 
 
+# U-Boot boot/board-config.c BOARD_CONFIG_OV_NAME_LEN = 48 (47 chars + NUL).
+# Any overlay basename or dt.map alias >= 48 bytes is skipped by U-Boot.
+UBOOT_OV_NAME_MAX = 47
+
 _DSI_KEY = re.compile(r"^DSI_(\d+)_[A-Z0-9]+(?:_[A-Z0-9]+)*$")
+_CSI_KEY = re.compile(r"^CSI_(\d+)_[A-Z0-9]+(?:_[A-Z0-9]+)*$")
+_CSI_REJECT = {"I2C", "BUS"}
 
 
 def dsi_slot(key: str) -> tuple[str, bool] | None:
@@ -886,6 +892,17 @@ def dsi_slot(key: str) -> tuple[str, bool] | None:
     if not m:
         return None
     return f"DSI_{m.group(1)}", True
+
+
+def csi_slot(key: str) -> tuple[str, bool] | None:
+    """(slot, has_device) for CSI_<n>_<SENSOR>, or None (rejects bare bus keys)."""
+    m = _CSI_KEY.match(key)
+    if not m:
+        return None
+    dev = key.split("_", 2)[2]
+    if dev in _CSI_REJECT:
+        return None
+    return f"CSI_{m.group(1)}", True
 
 
 def h40p_slot(key: str) -> tuple[str, frozenset[int], bool] | None:
@@ -930,6 +947,44 @@ DSI_CASES = [
     ("DSI_LCD_7_RPI", None),
     ("H40P_DSI_0_LCD_7_RPI", None),
 ]
+
+CSI_CASES = [
+    ("CSI_0_OV5647", "CSI_0"),
+    ("CSI_1_IMX219", "CSI_1"),
+    ("CSI_0", None),
+    ("CSI_0_I2C", None),
+    ("H40P_CSI_0_OV5647", None),
+]
+
+
+def dt_map_entry_warnings(board_name: str, entries: list[tuple[int, str, str]]) -> list[str]:
+    """Check dt.map entries for duplicate keys, duplicate targets (1:1 MAP_DT_ALIAS),
+    and U-Boot BOARD_CONFIG_OV_NAME_LEN (47-byte) overflow."""
+    warns: list[str] = []
+    seen_keys: dict[str, int] = {}
+    seen_targets: dict[str, tuple[int, str]] = {}
+    for lineno, alias, target in entries:
+        if len(alias) > UBOOT_OV_NAME_MAX:
+            warns.append(
+                f"{board_name}: dt.map L{lineno}: alias '{alias}' is {len(alias)} B "
+                f"(exceeds U-Boot BOARD_CONFIG_OV_NAME_LEN max {UBOOT_OV_NAME_MAX} B)"
+            )
+        if alias in seen_keys:
+            warns.append(
+                f"{board_name}: dt.map L{lineno}: duplicate key '{alias}' "
+                f"(first on L{seen_keys[alias]})"
+            )
+        else:
+            seen_keys[alias] = lineno
+        if target in seen_targets:
+            prev_line, prev_alias = seen_targets[target]
+            warns.append(
+                f"{board_name}: dt.map L{lineno}: duplicate target '{target}' "
+                f"('{alias}' and L{prev_line} '{prev_alias}'); MAP_DT_ALIAS is 1:1"
+            )
+        else:
+            seen_targets[target] = (lineno, alias)
+    return warns
 
 
 def requires_warning(where: str, header: str, deps: list[str]) -> str | None:
@@ -1104,6 +1159,23 @@ def self_test() -> int:
         got_slot = got[0] if got else None
         judge("dt.map-grammar", key,
               [] if got_slot == want else [f"slot {got_slot!r} != {want!r}"], None)
+    for key, want in CSI_CASES:
+        got = csi_slot(key)
+        got_slot = got[0] if got else None
+        judge("dt.map-grammar", key,
+              [] if got_slot == want else [f"slot {got_slot!r} != {want!r}"], None)
+    judge("dt.map-integrity", "duplicate key fires",
+          dt_map_entry_warnings("b", [(1, "H40P_I2C_0", "i2c-0"), (2, "H40P_I2C_0", "i2c-1")]),
+          "duplicate key")
+    judge("dt.map-integrity", "duplicate target fires",
+          dt_map_entry_warnings("b", [(1, "H40P_I2C_0", "i2c-0"), (2, "H40P_I2C_1", "i2c-0")]),
+          "duplicate target")
+    judge("dt.map-integrity", "alias > 47 bytes fires",
+          dt_map_entry_warnings("b", [(1, "H40P_" + "A" * 44, "i2c-0")]),
+          "BOARD_CONFIG_OV_NAME_LEN")
+    judge("dt.map-integrity", "clean 1:1 entries pass",
+          dt_map_entry_warnings("b", [(1, "H40P_I2C_0", "i2c-0"), (2, "H40P_I2C_1", "i2c-1")]),
+          None)
     for label, raw, expect in EXPORT_CASES:
         doc, why = export_board("case", _export_case_rows(raw), "7J1")
         if isinstance(expect, str):
@@ -1261,6 +1333,13 @@ class Checker:
         if not mpath.is_file() or not dt:
             return
         basenames = {p.stem for p in dt.glob("*.dts")}
+        for name in sorted(basenames):
+            if len(name) > UBOOT_OV_NAME_MAX:
+                self.warn(
+                    f"{board.name}: overlay '{name}' is {len(name)} B "
+                    f"(exceeds U-Boot BOARD_CONFIG_OV_NAME_LEN max {UBOOT_OV_NAME_MAX} B)"
+                )
+        parsed: list[tuple[int, str, str]] = []
         for i, line in enumerate(mpath.read_text(errors="replace").splitlines(), 1):
             if not line.strip() or line.startswith("#"):
                 continue
@@ -1272,10 +1351,11 @@ class Checker:
             if not alias or not target:
                 self.warn(f"{board.name}: dt.map L{i}: empty key/value")
                 continue
-            if h40p_slot(alias) is None and dsi_slot(alias) is None:
+            parsed.append((i, alias, target))
+            if h40p_slot(alias) is None and dsi_slot(alias) is None and csi_slot(alias) is None:
                 self.warn(
-                    f"{board.name}: dt.map {alias} is not an H40P slot key "
-                    f"or a DSI_<n>_<DEVICE> connector key "
+                    f"{board.name}: dt.map {alias} is not an H40P slot key, "
+                    f"DSI_<n>_<DEVICE>, or CSI_<n>_<SENSOR> connector key "
                     f"(docs/ldto.md 'Aliases'); enable {target} by name instead"
                 )
             if target not in basenames:
@@ -1294,6 +1374,8 @@ class Checker:
                     f"{board.name}: dt.map {alias} → {target} "
                     f"(value is a same-dir symlink; prefer canonical basename)"
                 )
+        for w in dt_map_entry_warnings(board.name, parsed):
+            self.warn(w)
 
     def check_dt_deps(self, board: Path) -> None:
         dpath = board / "dt.deps"
