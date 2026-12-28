@@ -843,7 +843,14 @@ def check_board(board: Path, roots, linux: Path, stats: dict) -> None:
                         rpins, alias_of.get(stem)
                     )
             doc = documented_pads(dts)
-            undoc, stale = pin_findings(own, whole, doc, header_pads)
+            # A cross-board symlink (e.g. aml-a311d-cm/dt/spifc-nor.dts ->
+            # ../../aml-a311d-cc/dt/spifc-nor.dts) carries its owning board's
+            # Pins: block, already checked under the owning board; still check
+            # collisions, hazards, merges, dead devices, and package pads here.
+            if dts.is_symlink():
+                undoc, stale = [], []
+            else:
+                undoc, stale = pin_findings(own, whole, doc, header_pads)
             if stats.get("explain") and (undoc or stale):
                 print(f"EXPLAIN: {board.name}/{stem}: own={sorted(own & header_pads)} "
                       f"chain={sorted(whole & header_pads)} documented={sorted(doc)} "

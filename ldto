@@ -3636,7 +3636,7 @@ LDTO_conflicts()
 
 
 LDTO_help(){
-	echo "$0 list"
+	echo "$0 list [--all|-a]"
 	echo "$0 status"
 	echo "$0 active [DTBO]"
 	echo "$0 enable [--dry-run|-n] [--no-preflight] [DTBO]  # deps + conflicts + live preflight"
@@ -3645,7 +3645,7 @@ LDTO_help(){
 	echo "$0 conflicts [DTBO]...  # pin occupancy / collisions (deps + active)"
 	echo "$0 current"
 	echo "$0 merge [--dry-run|-n] [--force] [--no-check] [DTBO]  # conflicts + chain + after-check; staged ESP write"
-	echo "$0 show"
+	echo "$0 show [DTBO|ALIAS]  # decompile ESP override or one overlay"
 	echo "$0 diff"
 	echo "$0 edit            # edit ESP override (dtc fail-closed)"
 	echo "$0 reset"
