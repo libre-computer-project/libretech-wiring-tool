@@ -6,3 +6,6 @@
 # minimal board tree
 # The four 30-pin connectors are not a 40-pin header, so no H40P slot exists
 # here; enable the mezzanine overlay by its name.
+
+# CSI connector 0.
+CSI_0_OV5647	csi-ov5647

@@ -8,6 +8,8 @@
  *
  * Pins (Header.Pin  Name  Pad  Ref — cross-ref gpio.map):
  *   J1.7     GPIO1_D4      V14     GPIO1_D4/CLKOUT
+ *
+ * Resource-provides: label:pps_gpio
  */
 /dts-v1/;
 /plugin/;

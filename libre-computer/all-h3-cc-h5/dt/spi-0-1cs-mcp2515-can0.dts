@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+/*
+ * Copyright (c) 2026 Da Xue <da@libre.computer>
+ * Author: Da Xue <da@libre.computer>
+ */
+/*
+ * Summary: MCP2515 CAN controller on 40P header SPI0 CS0, interrupt on pin 22
+ *
+ * Pins (Header.Pin  Name  Pad  Ref — cross-ref gpio.map):
+ *   7J1.22   PA14          G12     UART3-RX
+ *
+ * Requires: spi-0-1cs
+ * Resource-provides: spi:spi0@0
+ */
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/interrupt-controller/irq.h>
+
+/ {
+	compatible = "libre-computer,all-h3-cc-h3",
+		"libretech,all-h3-cc-h3",
+		"libre-computer,all-h3-cc-h2p",
+		"libretech,all-h3-cc-h2p",
+		"libre-computer,all-h3-cc-h5",
+		"libretech,all-h3-cc-h5",
+		"allwinner,sun8i-h3",
+		"allwinner,sun8i-h2-plus",
+		"allwinner,sun50i-h5";
+
+	fragment@0 {
+		target-path = "/";
+
+		__overlay__ {
+			osc_can0: osc_can0 {
+				compatible = "fixed-clock";
+				#clock-cells = <0>;
+				clock-frequency = <12000000>;
+			};
+		};
+	};
+
+	fragment@1 {
+		target = <&spi0>;
+
+		__overlay__ {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			can0: mcp2515@0 {
+				compatible = "microchip,mcp2515";
+				reg = <0>;
+				clocks = <&osc_can0>;
+				interrupt-parent = <&pio>;
+				interrupts = <0 14 IRQ_TYPE_EDGE_FALLING>;
+				spi-max-frequency = <10000000>;
+			};
+		};
+	};
+};

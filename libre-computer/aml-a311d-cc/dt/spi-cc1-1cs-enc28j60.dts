@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+/*
+ * Copyright (c) 2026 Da Xue <da@libre.computer>
+ * Author: Da Xue <da@libre.computer>
+ */
+/*
+ * Summary: ENC28J60 SPI ethernet on 40P header SPI0 CS0, interrupt on pin 22
+ *
+ * Pins (Header.Pin  Name  Pad  Ref — cross-ref gpio.map):
+ *   7J1.22   GPIOA_6       E15     GPIOA_6
+ *
+ * Requires: spi-cc1-1cs
+ * Resource-provides: spi:spicc1@0
+ */
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/gpio/meson-g12a-gpio.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/interrupt-controller/amlogic,meson-g12a-gpio-intc.h>
+
+/ {
+	compatible = "libre-computer,aml-a311d-cc",
+		"libretech,aml-a311d-cc",
+		"libre-computer,aml-a311d-cc-v01",
+		"libretech,aml-a311d-cc-v01",
+		"libre-computer,aml-s905d3-cc",
+		"libretech,aml-s905d3-cc",
+		"libre-computer,aml-s905d3-cc-v01",
+		"libretech,aml-s905d3-cc-v01",
+		"amlogic,a311d",
+		"amlogic,g12b",
+		"amlogic,s905d3",
+		"amlogic,sm1";
+
+	fragment@0 {
+		target = <&periphs_pinctrl>;
+
+		__overlay__ {
+			enc28j60_irq_pins: enc28j60-irq-pins {
+				mux {
+					groups = "GPIOA_6";
+					function = "gpio_periphs";
+					bias-pull-up;
+					output-disable;
+				};
+			};
+		};
+	};
+
+	fragment@1 {
+		target = <&spicc1>;
+
+		__overlay__ {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			eth1: enc28j60@0 {
+				compatible = "microchip,enc28j60";
+				reg = <0>;
+				pinctrl-names = "default";
+				pinctrl-0 = <&enc28j60_irq_pins>;
+				interrupt-parent = <&gpio_intc>;
+				interrupts = <IRQID_GPIOA_6 IRQ_TYPE_EDGE_FALLING>;
+				spi-max-frequency = <20000000>;
+				status = "okay";
+			};
+		};
+	};
+};

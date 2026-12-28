@@ -94,12 +94,13 @@ LDTO_expandDeps()
 		local name="$1"
 		local depth="${2:-0}"
 		local chain="$3"
-		local dep realp
+		local dep realp base
 		[ -n "$dep_err" ] && return
 		realp=$(LDTO_getAliasDT "$name")
 		if [ -n "$realp" ]; then
 			name="$realp"
 		fi
+		base=$(LDTO_specBase "$name")
 		chain="${chain:+$chain -> }$name"
 		if [[ -v "seen[$name]" ]]; then
 			return
@@ -113,8 +114,8 @@ LDTO_expandDeps()
 			return
 		fi
 		onpath[$name]=1
-		if [[ -v "MAP_DEPS[$name]" ]]; then
-			for dep in ${MAP_DEPS[$name]}; do
+		if [[ -v "MAP_DEPS[$base]" ]]; then
+			for dep in ${MAP_DEPS[$base]}; do
 				_ldto_add "$dep" $((depth + 1)) "$chain"
 			done
 		fi
@@ -169,7 +170,13 @@ LDTO_getDTAlias()
 # directory shares a source file; it is this board's own overlay, not an alias.
 LDTO_getAliasDT()
 {
-	local n="$1" real= f t i
+	local raw="$1" params="" n real= f t i
+	if [[ "$raw" == *:* ]]; then
+		n="${raw%%:*}"
+		params=":${raw#*:}"
+	else
+		n="$raw"
+	fi
 	if [[ -v "MAP_ALIAS_DT[$n]" ]]; then
 		real="${MAP_ALIAS_DT[$n]}"
 		n="$real"
@@ -185,12 +192,517 @@ LDTO_getAliasDT()
 		real="$n"
 	done
 	if [ -n "$real" ]; then
-		echo "$real"
+		echo "${real}${params}"
 	fi
+}
+
+declare -A LDTO_STAGED_DTBO=()
+
+LDTO_specBase()
+{
+	printf '%s\n' "${1%%:*}"
+}
+
+LDTO_specParams()
+{
+	case "$1" in
+		*:*) printf '%s\n' "${1#*:}" ;;
+	esac
+}
+
+LDTO_getRpiHeader()
+{
+	LDTO_loadGpioMap
+	[ -n "$GPIO_MAP_FILE" ] || return 1
+	local h
+	h=$(sed -n 's/^#[[:space:]]*rpi-header:[[:space:]]*\([^[:space:]]*\).*/\1/p' "$GPIO_MAP_FILE" | head -n 1)
+	[ "$h" = "none" ] && h=""
+	[ -n "$h" ] || return 1
+	printf '%s\n' "$h"
+}
+
+LDTO_bcmToPin()
+{
+	case "$1" in
+		0) echo 27 ;; 1) echo 28 ;; 2) echo 3 ;; 3) echo 5 ;; 4) echo 7 ;;
+		5) echo 29 ;; 6) echo 31 ;; 7) echo 26 ;; 8) echo 24 ;; 9) echo 21 ;;
+		10) echo 19 ;; 11) echo 23 ;; 12) echo 32 ;; 13) echo 33 ;; 14) echo 8 ;;
+		15) echo 10 ;; 16) echo 36 ;; 17) echo 11 ;; 18) echo 12 ;; 19) echo 35 ;;
+		20) echo 38 ;; 21) echo 40 ;; 22) echo 15 ;; 23) echo 16 ;; 24) echo 18 ;;
+		25) echo 22 ;; 26) echo 37 ;; 27) echo 13 ;;
+		*) return 1 ;;
+	esac
+}
+
+# Resolve pin=<N> or pin=<HEADER>.<N> against gpio.map with electrical hazard
+# checks and DT controller symbol + cell encoding.
+# Prints: HEADER<TAB>PIN<TAB>NAME<TAB>SYM<TAB>CELLS
+LDTO_resolveParamPin()
+{
+	local pin_arg="$1" base_ov="${2:-}"
+	local header="" pin=""
+	LDTO_loadGpioMap
+	if [ -z "$GPIO_MAP_FILE" ]; then
+		echo "WARNING: cannot resolve pin=$pin_arg (no gpio.map for $BOARD)" >&2
+		return 1
+	fi
+	if [[ "$pin_arg" == *.* ]]; then
+		header="${pin_arg%%.*}"
+		pin="${pin_arg#*.}"
+	else
+		header=$(LDTO_getRpiHeader) || {
+			echo "WARNING: board $BOARD has no #rpi-header; specify pin=<HEADER>.<N>" >&2
+			return 1
+		}
+		pin="$pin_arg"
+	fi
+	if ! [[ "$pin" =~ ^[0-9]+$ ]]; then
+		echo "WARNING: invalid pin number '$pin_arg'" >&2
+		return 1
+	fi
+	local row
+	row=$(LDTO_gpioLookupPin "$header" "$pin") || {
+		echo "WARNING: pin $header.$pin not found in $GPIO_MAP_FILE" >&2
+		return 1
+	}
+	# Take first matching row if multiple lines share a pin
+	row=$(printf '%s\n' "$row" | head -n 1)
+	local h p chip line sysfs name pad ref desc
+	IFS=$'\t' read -r h p chip line sysfs name pad ref desc <<<"$row"
+	if ! [[ "$chip" =~ ^[0-9]+$ ]] || ! [[ "$line" =~ ^[0-9]+$ ]]; then
+		echo "WARNING: pin $header.$pin ($name) is not a GPIO pin" >&2
+		return 1
+	fi
+	local bare="${name%%\* }"
+	while [ "${bare%\*}" != "$bare" ]; do bare="${bare%\*}"; done
+
+	# Electrical hazard gates matching check-overlay-pins.py
+	if [ "$bare" = "TEST_N" ]; then
+		echo "WARNING: electrical hazard on $header.$pin ($name): TEST_N is output-only and cannot be used for input/bidirectional GPIO" >&2
+		return 1
+	fi
+	case "$ref" in
+		*PMIC*)
+			echo "WARNING: electrical hazard on $header.$pin ($name / $ref): shared with PMIC I2C" >&2
+			return 1
+			;;
+		DEBUG_TX|DEBUG_RX|Linux_TX|Linux_RX)
+			echo "WARNING: electrical hazard on $header.$pin ($name / $ref): console UART pin" >&2
+			return 1
+			;;
+	esac
+	case "$BOARD:$bare:$base_ov" in
+		all-h3-cc*:PC[0-3]:*pps*)
+			echo "WARNING: electrical hazard on $header.$pin ($bare): no GPIO EINT interrupt capability" >&2
+			return 1
+			;;
+	esac
+
+	# Map SoC pad name to DT GPIO controller symbol + cell values (without phandle/flags)
+	local sym="" cells=""
+	if [[ "$bare" =~ ^(GPIOAO_|GPIOE_) ]]; then
+		sym="gpio_ao"
+		cells=$(printf '0x%02x' "$line")
+	elif [[ "$bare" =~ ^(GPIOA_|GPIOC_|GPIODV_|GPIOH_|GPIOX_|GPIOCLK_|BOOT_) ]]; then
+		sym="gpio"
+		cells=$(printf '0x%02x' "$line")
+	elif [[ "$bare" =~ ^P([A-K])([0-9]+)$ ]]; then
+		sym="pio"
+		local bank_ch="${BASH_REMATCH[1]}" pin_idx="${BASH_REMATCH[2]}" bank_num
+		printf -v bank_num '%d' "'$bank_ch"
+		bank_num=$((bank_num - 65))
+		cells=$(printf '0x%02x 0x%02x' "$bank_num" "$pin_idx")
+	elif [[ "$bare" =~ ^PL([0-9]+)$ ]]; then
+		sym="r_pio"
+		cells=$(printf '0x00 0x%02x' "${BASH_REMATCH[1]}")
+	elif [[ "$bare" =~ ^GPIO([0-4])_[A-D][0-7]$ ]]; then
+		sym="gpio${BASH_REMATCH[1]}"
+		cells=$(printf '0x%02x' "$line")
+	elif [[ "$bare" =~ ^GP[0-9]+$ ]]; then
+		sym="pio"
+		cells=$(printf '0x%02x' "$line")
+	else
+		echo "WARNING: cannot map GPIO '$bare' ($header.$pin) to a DT GPIO controller symbol" >&2
+		return 1
+	fi
+	printf '%s\t%s\t%s\t%s\t%s\n' "$h" "$p" "$name" "$sym" "$cells"
+}
+
+# Normalize an overlay spec (overlay[:k=v[,k2=v2]]): canonicalize base, map
+# bcm=N to pin=P, normalize addr=0xhh, validate all parameter keys/values.
+LDTO_normalizeSpec()
+{
+	local raw="$1" base params
+	base=$(LDTO_canonName "$(LDTO_specBase "$raw")")
+	params=$(LDTO_specParams "$raw")
+	if [ -z "$params" ]; then
+		printf '%s\n' "$base"
+		return 0
+	fi
+	local -a parts=() out=()
+	local IFS=',' kv k v pin_num addr_dec addr_hex rpi_hdr
+	read -r -a parts <<<"$params"
+	local has_pin=0 has_addr=0
+	for kv in "${parts[@]}"; do
+		[ -z "$kv" ] && continue
+		if [[ "$kv" != *=* ]]; then
+			echo "WARNING: invalid overlay parameter '$kv' in '$raw' (expected key=val)" >&2
+			return 1
+		fi
+		k="${kv%%=*}"
+		v="${kv#*=}"
+		case "$k" in
+			pin)
+				if [ "$has_pin" -eq 1 ]; then
+					echo "WARNING: duplicate pin/bcm parameter in '$raw'" >&2
+					return 1
+				fi
+				LDTO_resolveParamPin "$v" "$base" >/dev/null || return 1
+				out+=("pin=$v")
+				has_pin=1
+				;;
+			bcm)
+				if [ "$has_pin" -eq 1 ]; then
+					echo "WARNING: duplicate pin/bcm parameter in '$raw'" >&2
+					return 1
+				fi
+				if ! [[ "$v" =~ ^[0-9]+$ ]] || ! pin_num=$(LDTO_bcmToPin "$v"); then
+					echo "WARNING: invalid BCM GPIO number '$v' in '$raw' (expected 0..27)" >&2
+					return 1
+				fi
+				rpi_hdr=$(LDTO_getRpiHeader) || {
+					echo "WARNING: board $BOARD has no Raspberry Pi 40-pin header; bcm=$v not supported" >&2
+					return 1
+				}
+				LDTO_resolveParamPin "$pin_num" "$base" >/dev/null || return 1
+				out+=("pin=$pin_num")
+				has_pin=1
+				;;
+			addr)
+				if [ "$has_addr" -eq 1 ]; then
+					echo "WARNING: duplicate addr parameter in '$raw'" >&2
+					return 1
+				fi
+				if ! [[ "$v" =~ ^(0[xX])?[0-9a-fA-F]{1,2}$ ]]; then
+					echo "WARNING: invalid I2C address '$v' in '$raw' (expected 0x03..0x77)" >&2
+					return 1
+				fi
+				addr_dec=$((16#${v#0[xX]}))
+				if [ "$addr_dec" -lt 3 ] || [ "$addr_dec" -gt 119 ]; then
+					echo "WARNING: I2C address '$v' out of 7-bit range 0x03..0x77" >&2
+					return 1
+				fi
+				printf -v addr_hex '0x%02x' "$addr_dec"
+				out+=("addr=$addr_hex")
+				has_addr=1
+				;;
+			*)
+				echo "WARNING: unsupported overlay parameter '$k' in '$raw' (supported: pin, bcm, addr)" >&2
+				return 1
+				;;
+		esac
+	done
+	if [ ${#out[@]} -eq 0 ]; then
+		echo "WARNING: empty parameter list in '$raw'" >&2
+		return 1
+	fi
+	local joined
+	joined=$(printf '%s\n' "${out[@]}" | sort | paste -sd',' -)
+	printf '%s:%s\n' "$base" "$joined"
+}
+
+# Fold space-separated key=val tokens onto the preceding overlay argument and
+# normalize every spec. Prints one normalized spec per line.
+LDTO_foldParamArgs()
+{
+	LDTO_loadMap
+	local -a folded=()
+	local a idx norm
+	for a in "$@"; do
+		if [[ "$a" =~ ^[a-zA-Z0-9_]+=[^[:space:]]+$ ]]; then
+			if [ ${#folded[@]} -eq 0 ]; then
+				echo "WARNING: parameter '$a' given with no preceding overlay name" >&2
+				return 1
+			fi
+			idx=$((${#folded[@]} - 1))
+			if [[ "${folded[idx]}" == *:* ]]; then
+				folded[idx]="${folded[idx]},$a"
+			else
+				folded[idx]="${folded[idx]}:$a"
+			fi
+		else
+			folded+=("$a")
+		fi
+	done
+	for a in "${folded[@]}"; do
+		norm=$(LDTO_normalizeSpec "$a") || return 1
+		printf '%s\n' "$norm"
+	done
+}
+
+# Patch a staged copy of a .dtbo for pin= and/or addr= parameters by
+# decompiling via dtc, rewriting gpios/reg + /__fixups__ + /__symbols__ + node
+# names, and recompiling with dtc -@. Stores path in LDTO_STAGED_DTBO[$spec].
+LDTO_stageParamDTBO()
+{
+	local spec="$1"
+	local base params
+	base=$(LDTO_specBase "$spec")
+	params=$(LDTO_specParams "$spec")
+	[ -n "$params" ] || return 0
+	if [ -n "${LDTO_STAGED_DTBO[$spec]:-}" ] && [ -f "${LDTO_STAGED_DTBO[$spec]}" ]; then
+		return 0
+	fi
+	local base_dtbo="$PATH_DTBO/$base.dtbo"
+	if [ ! -f "$base_dtbo" ]; then
+		echo "WARNING: missing base .dtbo '$base_dtbo' for parameterized overlay '$spec'" >&2
+		return 1
+	fi
+	if ! command -v dtc >/dev/null 2>&1; then
+		echo "WARNING: dtc not found (install device-tree-compiler)" >&2
+		return 1
+	fi
+
+	local tmpdir src_dts cur_dts nxt_dts out_dtbo
+	tmpdir=$(mktemp -d /tmp/ldto-param.XXXXXX) || return 1
+	LDTO_CLEANUP+=("$tmpdir")
+	src_dts="$tmpdir/src.dts"
+	if ! dtc -I dtb -O dts -o "$src_dts" "$base_dtbo" 2>/dev/null; then
+		echo "WARNING: failed to decompile $base_dtbo for '$spec'" >&2
+		return 1
+	fi
+	cur_dts="$src_dts"
+
+	local -a parts=()
+	local IFS=',' kv k v
+	read -r -a parts <<<"$params"
+	for kv in "${parts[@]}"; do
+		k="${kv%%=*}"
+		v="${kv#*=}"
+		case "$k" in
+			pin)
+				local pin_info h p bare sym cells
+				pin_info=$(LDTO_resolveParamPin "$v" "$base") || return 1
+				IFS=$'\t' read -r h p bare sym cells <<<"$pin_info"
+				if grep -q 'interrupts-extended[[:space:]]*=' "$cur_dts"; then
+					echo "WARNING: overlay '$base' uses interrupts-extended (SoC IRQID); pin= parameterization is limited to gpios overlays (e.g. w1-gpio, pps-gpio)" >&2
+					return 1
+				fi
+				if ! grep -q 'gpios[[:space:]]*=[[:space:]]*<0xffffffff' "$cur_dts"; then
+					echo "WARNING: overlay '$base' has no gpios property to parameterize with pin=$v" >&2
+					return 1
+				fi
+				nxt_dts="$tmpdir/pin.dts"
+				if ! awk -v new_sym="$sym" -v new_cells="$cells" -v pin_sfx="p${p}" '
+				BEGIN {
+					n_lines = 0
+					target_node = ""
+					target_frag = ""
+					gpios_line = 0
+				}
+				{
+					lines[++n_lines] = $0
+				}
+				END {
+					for (i = 1; i <= n_lines; i++) {
+						ln = lines[i]
+						if (ln ~ /^[[:space:]]*fragment@[0-9]+[[:space:]]*\{/) {
+							frag = ln
+							sub(/^[[:space:]]*/, "", frag)
+							sub(/[[:space:]]*\{.*/, "", frag)
+							cur_frag = frag
+						}
+						if (ln ~ /^[[:space:]]*[a-zA-Z0-9_,.-]+[[:space:]]*\{/ && ln !~ /fragment@|__overlay__|__symbols__|__fixups__|__local_fixups__/) {
+							nd = ln
+							sub(/^[[:space:]]*/, "", nd)
+							sub(/[[:space:]]*\{.*/, "", nd)
+							cur_node = nd
+							cur_node_line = i
+						}
+						if (gpios_line == 0 && ln ~ /^[[:space:]]*gpios[[:space:]]*=[[:space:]]*<0xffffffff[[:space:]]/) {
+							gpios_line = i
+							target_node = cur_node
+							target_node_line = cur_node_line
+							target_frag = cur_frag
+						}
+					}
+					if (gpios_line == 0 || target_node == "" || target_frag == "") {
+						exit 2
+					}
+					new_node = target_node "-" pin_sfx
+					old_path = "/" target_frag "/__overlay__/" target_node
+					new_path = "/" target_frag "/__overlay__/" new_node
+					old_fixup = old_path ":gpios:0"
+					new_fixup = new_path ":gpios:0"
+
+					sub(target_node "[[:space:]]*\\{", new_node " {", lines[target_node_line])
+
+					gl = lines[gpios_line]
+					match(gl, /<[^>]+>/)
+					inner = substr(gl, RSTART + 1, RLENGTH - 2)
+					n_toks = split(inner, toks, /[[:space:]]+/)
+					flags = toks[n_toks]
+					prefix = substr(gl, 1, RSTART - 1)
+					suffix = substr(gl, RSTART + RLENGTH)
+					lines[gpios_line] = prefix "<0xffffffff " new_cells " " flags ">" suffix
+
+					in_fix = 0; in_sym = 0; in_lfix = 0; lfix_depth = 0; sym_added = 0
+					for (i = 1; i <= n_lines; i++) {
+						ln = lines[i]
+						if (ln ~ /^[[:space:]]*__symbols__[[:space:]]*\{/) { in_sym = 1; continue }
+						if (ln ~ /^[[:space:]]*__fixups__[[:space:]]*\{/) { in_fix = 1; continue }
+						if (ln ~ /^[[:space:]]*__local_fixups__[[:space:]]*\{/) { in_lfix = 1; lfix_depth = 1; continue }
+						if (in_sym && ln ~ /^[[:space:]]*\};/) { in_sym = 0; continue }
+						if (in_fix && ln ~ /^[[:space:]]*\};/) {
+							if (!sym_added) {
+								lines[i] = "\t\t" new_sym " = \"" new_fixup "\";\n" ln
+								sym_added = 1
+							}
+							in_fix = 0
+							continue
+						}
+						if (in_lfix) {
+							if (ln ~ /^[[:space:]]*/ && index(ln, target_node " {") > 0) {
+								sub(target_node "[[:space:]]*\\{", new_node " {", ln)
+								lines[i] = ln
+							}
+							if (ln ~ /\{/) lfix_depth++
+							if (ln ~ /\};/) lfix_depth--
+							if (lfix_depth <= 0) in_lfix = 0
+							continue
+						}
+						if (in_sym && index(ln, "\"" old_path "\"") > 0) {
+							sub(/^[[:space:]]*[a-zA-Z0-9_]+/, "&_" pin_sfx, ln)
+							gsub("\"" old_path "\"", "\"" new_path "\"", ln)
+							lines[i] = ln
+						}
+						if (in_fix) {
+							if (index(ln, "\"" old_fixup "\"") > 0) {
+								gsub(",[[:space:]]*\"" old_fixup "\"", "", ln)
+								gsub("\"" old_fixup "\"[[:space:]]*,[[:space:]]*", "", ln)
+								gsub("\"" old_fixup "\"", "", ln)
+								if (ln ~ /=[[:space:]]*;/) {
+									lines[i] = ""
+									continue
+								}
+								lines[i] = ln
+							}
+							if (lines[i] ~ "^[[:space:]]*" new_sym "[[:space:]]*=") {
+								sub(/;[[:space:]]*$/, ", \"" new_fixup "\";", lines[i])
+								sym_added = 1
+							}
+						}
+					}
+					for (i = 1; i <= n_lines; i++) {
+						if (lines[i] != "") print lines[i]
+					}
+				}
+				' "$cur_dts" >"$nxt_dts"; then
+					echo "WARNING: failed to rewrite gpios for '$spec'" >&2
+					return 1
+				fi
+				cur_dts="$nxt_dts"
+				;;
+			addr)
+				local new_hex="${v#0x}"
+				nxt_dts="$tmpdir/addr.dts"
+				if ! awk -v new_hex="$new_hex" '
+				BEGIN { n_lines = 0 }
+				{ lines[++n_lines] = $0 }
+				END {
+					cur_node = ""; cur_addr = ""; cur_line = 0; cur_is_spi = 0
+					t_node = ""; t_addr = ""; t_node_line = 0; t_reg_line = 0
+					for (i = 1; i <= n_lines; i++) {
+						ln = lines[i]
+						if (ln ~ /^[[:space:]]*[a-zA-Z0-9_,.-]+@[0-9a-fA-F]+[[:space:]]*\{/ && ln !~ /fragment@/) {
+							nd = ln
+							sub(/^[[:space:]]*/, "", nd)
+							sub(/[[:space:]]*\{.*/, "", nd)
+							split(nd, np, "@")
+							cur_node = np[1]
+							cur_addr = tolower(np[2])
+							cur_line = i
+							cur_is_spi = 0
+						}
+						if (cur_node != "" && ln ~ /spi-max-frequency/) {
+							cur_is_spi = 1
+						}
+						if (cur_node != "" && !cur_is_spi && t_reg_line == 0 && ln ~ /^[[:space:]]*reg[[:space:]]*=[[:space:]]*<0x[0-9a-fA-F]+>;/) {
+							t_node = cur_node
+							t_addr = cur_addr
+							t_node_line = cur_line
+							t_reg_line = i
+						}
+						if (ln ~ /^[[:space:]]*\};/) {
+							cur_node = ""; cur_addr = ""; cur_is_spi = 0
+						}
+					}
+					if (t_reg_line == 0) exit 2
+					old_unit = t_node "@" t_addr
+					new_unit = t_node "@" new_hex
+					sub(old_unit "[[:space:]]*\\{", new_unit " {", lines[t_node_line])
+					sub(/reg[[:space:]]*=[[:space:]]*<0x[0-9a-fA-F]+>;/, "reg = <0x" new_hex ">;", lines[t_reg_line])
+					in_sym = 0; in_fix = 0; in_lfix = 0; lfix_depth = 0
+					for (i = 1; i <= n_lines; i++) {
+						ln = lines[i]
+						if (ln ~ /^[[:space:]]*__symbols__[[:space:]]*\{/) in_sym = 1
+						else if (ln ~ /^[[:space:]]*__fixups__[[:space:]]*\{/) in_fix = 1
+						else if (ln ~ /^[[:space:]]*__local_fixups__[[:space:]]*\{/) { in_lfix = 1; lfix_depth = 1 }
+						else if ((in_sym || in_fix) && ln ~ /^[[:space:]]*\};/) { in_sym = 0; in_fix = 0 }
+						else if (in_lfix) {
+							if (index(ln, old_unit) > 0) {
+								gsub(old_unit, new_unit, ln)
+								lines[i] = ln
+							}
+							if (ln ~ /\{/) lfix_depth++
+							if (ln ~ /\};/) lfix_depth--
+							if (lfix_depth <= 0) in_lfix = 0
+						} else if (in_sym && index(ln, old_unit) > 0) {
+							sub(/^[[:space:]]*[a-zA-Z0-9_]+/, "&_0x" new_hex, ln)
+							gsub(old_unit, new_unit, ln)
+							lines[i] = ln
+						} else if (in_fix && index(ln, old_unit) > 0) {
+							gsub(old_unit, new_unit, ln)
+							lines[i] = ln
+						}
+					}
+					for (i = 1; i <= n_lines; i++) print lines[i]
+				}
+				' "$cur_dts" >"$nxt_dts"; then
+					echo "WARNING: overlay '$base' has no I2C device node with reg = <0xHH> to parameterize with addr=$v" >&2
+					return 1
+				fi
+				cur_dts="$nxt_dts"
+				;;
+		esac
+	done
+
+	out_dtbo="$tmpdir/patched.dtbo"
+	if ! dtc -@ -q -I dts -O dtb -o "$out_dtbo" "$cur_dts" 2>/dev/null; then
+		echo "WARNING: failed to compile parameterized overlay '$spec'" >&2
+		return 1
+	fi
+	LDTO_STAGED_DTBO["$spec"]="$out_dtbo"
+	return 0
+}
+
+LDTO_stageAllParams()
+{
+	local s
+	for s in "$@"; do
+		case "$s" in
+			*:*) LDTO_stageParamDTBO "$s" || return 1 ;;
+		esac
+	done
+	return 0
 }
 
 LDTO_getDTBO()
 {
+	if [ -n "${LDTO_STAGED_DTBO[$1]:-}" ] && [ -f "${LDTO_STAGED_DTBO[$1]}" ]; then
+		echo "${LDTO_STAGED_DTBO[$1]}"
+		return 0
+	fi
 	local dtbo_file="$PATH_DTBO/$1.dtbo"
 	if [ -f "$dtbo_file" ]; then
 		echo "$dtbo_file"
@@ -287,6 +799,24 @@ LDTO_checkOFConfig()
 LDTO_collectOverlayPins()
 {
 	local dto="$1"
+	local params
+	params=$(LDTO_specParams "$dto")
+	if [ -n "$params" ]; then
+		local -a parts=()
+		local IFS=',' kv
+		read -r -a parts <<<"$params"
+		for kv in "${parts[@]}"; do
+			case "$kv" in
+				pin=*)
+					local pin_info h p bare sym cells
+					pin_info=$(LDTO_resolveParamPin "${kv#pin=}" "$(LDTO_specBase "$dto")" 2>/dev/null) || return 0
+					IFS=$'\t' read -r h p bare sym cells <<<"$pin_info"
+					printf '%s\t%s\t%s\t%s\tparam\n' "$h" "$p" "$bare" "$dto"
+					return 0
+					;;
+			esac
+		done
+	fi
 	local dts
 	dts=$(LDTO_getDTS "$dto")
 	[ -n "$dts" ] || return 0
@@ -761,6 +1291,7 @@ LDTO_buildLiveBase()
 		applied_out=$(LDTO_orderByDeps "${applied[@]}") || return 1
 		mapfile -t applied <<<"$applied_out"
 	fi
+	LDTO_stageAllParams "${applied[@]}" || true
 	for name in "${applied[@]}"; do
 		[ -n "$name" ] || continue
 		dtbo=$(LDTO_getDTBO "$name")
@@ -958,6 +1489,10 @@ LDTO_enable()
 		return 1
 	fi
 
+	local folded_out
+	folded_out=$(LDTO_foldParamArgs "${args[@]}") || return 1
+	mapfile -t args <<<"$folded_out"
+
 	if ! LDTO_requireValidNames "${args[@]}"; then
 		return 1
 	fi
@@ -972,6 +1507,7 @@ LDTO_enable()
 	local -a booted=() booted_ok=()
 	local b
 	mapfile -t booted < <(LDTO_bootedMerged)
+	LDTO_stageAllParams "${booted[@]}" || return 1
 	for b in "${booted[@]}"; do
 		if [ -n "$(LDTO_getDTBO "$b")" ]; then
 			booted_ok+=("$b")
@@ -985,11 +1521,12 @@ LDTO_enable()
 
 	if [ "$dry_run" -eq 1 ]; then
 		echo "DRY-RUN: no configfs changes" >&2
-		LDTO_printPlan "${args[@]}" || return 1
 		local -a seq
 		local seq_out
 		seq_out=$(LDTO_planSequence "${args[@]}") || return 1
 		mapfile -t seq <<<"$seq_out"
+		LDTO_stageAllParams "${seq[@]}" || return 1
+		LDTO_printPlan "${args[@]}" || return 1
 		LDTO_warnRuntimeAliases "${seq[@]}"
 		for b in "${seq[@]}"; do
 			if LDTO_listHas "$b" "${booted[@]}"; then
@@ -1033,6 +1570,7 @@ LDTO_enable()
 	local seq_out
 	seq_out=$(LDTO_planSequence "${args[@]}") || return 1
 	mapfile -t seq <<<"$seq_out"
+	LDTO_stageAllParams "${seq[@]}" || return 1
 	LDTO_warnRuntimeAliases "${seq[@]}"
 
 	# Resolve .dtbo for every step before touching configfs
@@ -1158,7 +1696,11 @@ LDTO_disable()
 			return 0
 			;;
 	esac
-	if ! LDTO_requireValidNames "$@"; then
+	local folded_out
+	local -a args=()
+	folded_out=$(LDTO_foldParamArgs "$@") || return 1
+	mapfile -t args <<<"$folded_out"
+	if ! LDTO_requireValidNames "${args[@]}"; then
 		return 1
 	fi
 	LDTO_checkOFConfig RW
@@ -1168,7 +1710,7 @@ LDTO_disable()
 	# providers) so bus is not yanked under an active device (R8 / R3 mirror).
 	local -a resolved=()
 	local dto dto_real
-	for dto in "$@"; do
+	for dto in "${args[@]}"; do
 		dto_real=$(LDTO_getAliasDT "$dto")
 		if [ -z "$dto_real" ]; then
 			dto_real=$dto
@@ -1216,6 +1758,7 @@ LDTO_disable()
 	local a d deps_out
 	mapfile -t booted < <(LDTO_bootedMerged)
 	mapfile -t actives < <(LDTO_listAppliedOverlays)
+	LDTO_stageAllParams "${actives[@]}" || true
 	local st
 	for dto in "${to_remove[@]}"; do
 		st=
@@ -2280,6 +2823,10 @@ LDTO_merge()
 		return 1
 	fi
 
+	local folded_out
+	folded_out=$(LDTO_foldParamArgs "${args[@]}") || return 1
+	mapfile -t args <<<"$folded_out"
+
 	if ! LDTO_requireValidNames "${args[@]}"; then
 		return 1
 	fi
@@ -2295,6 +2842,7 @@ LDTO_merge()
 		echo "WARNING: merge not clean — empty plan" >&2
 		return 1
 	fi
+	LDTO_stageAllParams "${seq[@]}" || return 1
 
 	echo "Merge plan (autoload order, ${#seq[@]} step(s)): ${seq[*]}" >&2
 
@@ -2366,6 +2914,7 @@ LDTO_merge()
 	for ((r=0; r<${#rec[@]}; r++)); do
 		rec[r]=$(LDTO_canonName "${rec[r]}")
 	done
+	LDTO_stageAllParams "${rec[@]}" || true
 	for dto in "${rec[@]}"; do
 		if [ -n "$(LDTO_getDTBO "$dto")" ]; then
 			rec_ok+=("$dto")
@@ -2552,10 +3101,6 @@ LDTO_diff()
 
 LDTO_show()
 {
-	if [ $# -gt 1 ]; then
-		echo "$FUNCNAME: expected at most one overlay or alias argument" >&2
-		return 1
-	fi
 	if [ -z "${1:-}" ]; then
 		LDTO_checkOverrideDT
 		if [ -t 1 ]; then
@@ -2566,18 +3111,27 @@ LDTO_show()
 	else
 		case "$1" in
 			--help|-h)
-				echo "$0 show [OVERLAY|ALIAS]" >&2
+				echo "$0 show [OVERLAY|ALIAS [pin=N|bcm=N|addr=0xHH]]" >&2
 				echo "  Decompile the next-boot override DTB (no arg) or one overlay's .dtbo." >&2
 				return 0
 				;;
 		esac
-		if ! LDTO_requireValidNames "$1"; then
+		local folded_out
+		local -a sargs=()
+		folded_out=$(LDTO_foldParamArgs "$@") || return 1
+		mapfile -t sargs <<<"$folded_out"
+		if [ ${#sargs[@]} -gt 1 ]; then
+			echo "$FUNCNAME: expected at most one overlay or alias argument" >&2
+			return 1
+		fi
+		if ! LDTO_requireValidNames "${sargs[0]}"; then
 			return 1
 		fi
 		LDTO_loadMap
-		local dto="$1" dto_real dtbo_file
+		local dto="${sargs[0]}" dto_real dtbo_file
 		dto_real=$(LDTO_getAliasDT "$dto")
 		[ -n "$dto_real" ] && dto="$dto_real"
+		LDTO_stageAllParams "$dto" || return 1
 		dtbo_file=$(LDTO_getDTBO "$dto")
 		if [ -z "$dtbo_file" ]; then
 			echo "Overlay $1: .dtbo not found under $PATH_DTBO" >&2
@@ -2824,7 +3378,7 @@ LDTO_gpioLookupPin()
 LDTO_getDTS()
 {
 	# Prefer source .dts (comments); fall back to nothing if only .dtbo
-	local base="$PATH_DTBO/$1"
+	local base="$PATH_DTBO/$(LDTO_specBase "$1")"
 	if [ -f "${base}.dts" ]; then
 		echo "${base}.dts"
 	elif [ -L "${base}.dts" ]; then
@@ -3354,24 +3908,55 @@ PY
 LDTO_exclusiveClaims()
 {
 	local dto="$1"
-	local dts t rc=0
+	local dts t rc=0 params addr_p="" pin_p=""
+	params=$(LDTO_specParams "$dto")
+	if [ -n "$params" ]; then
+		local -a parts=()
+		local IFS=',' kv
+		read -r -a parts <<<"$params"
+		for kv in "${parts[@]}"; do
+			case "$kv" in
+				addr=*) addr_p="${kv#addr=}" ;;
+				pin=*) pin_p="${kv#pin=}" ;;
+			esac
+		done
+	fi
 	dts=$(LDTO_getDTS "$dto")
 	[ -n "$dts" ] && [ -f "$dts" ] || return 0
+	_ldto_rewrite_claim() {
+		local tok="$1"
+		if [ -n "$addr_p" ] && [[ "$tok" =~ ^(i2c:[^@]+@)0x[0-9a-fA-F]+$ ]]; then
+			printf '%s%s\n' "${BASH_REMATCH[1]}" "$addr_p"
+			return
+		fi
+		if [ -n "$pin_p" ]; then
+			local pnum="${pin_p#*.}"
+			if [[ "$tok" =~ ^(pin:[^-]+-)[0-9]+$ ]]; then
+				printf '%s%s\n' "${BASH_REMATCH[1]}" "$pnum"
+				return
+			fi
+			if [[ "$tok" =~ ^label:(.+)$ ]]; then
+				printf 'label:%s_p%s\n' "${BASH_REMATCH[1]}" "$pnum"
+				return
+			fi
+		fi
+		printf '%s\n' "$tok"
+	}
 	while IFS= read -r t; do
 		[ -z "$t" ] && continue
 		case "$t" in
 			alias:*) ;; # prefer derived
-			*) printf '%s\n' "$t" ;;
+			*) _ldto_rewrite_claim "$t" ;;
 		esac
 	done < <(LDTO_lcStrings "$dts" provides)
 	while IFS= read -r t; do
-		[ -n "$t" ] && printf '%s\n' "$t"
+		[ -n "$t" ] && _ldto_rewrite_claim "$t"
 	done < <(LDTO_lcStrings "$dts" revokes)
 	while IFS= read -r t; do
 		[ -z "$t" ] && continue
 		case "$t" in
 			pin:*|i2c:*|excl:*)
-				printf '%s\n' "$t"
+				_ldto_rewrite_claim "$t"
 				;;
 		esac
 	done < <(LDTO_lcStrings "$dts" requires)
@@ -3390,10 +3975,11 @@ LDTO_conflicts()
 	LDTO_loadDeps
 
 	local -a names=()
-	local a
-	for a in "$@"; do
-		names+=("$a")
-	done
+	if [ $# -gt 0 ]; then
+		local folded_out
+		folded_out=$(LDTO_foldParamArgs "$@") || return 1
+		mapfile -t names <<<"$folded_out"
+	fi
 
 	# Include active overlays (configfs status=applied only, same rule as
 	# status/active; unapplied leftover dirs claim nothing). merge turns this
@@ -3635,17 +4221,402 @@ LDTO_conflicts()
 }
 
 
+LDTO_hatReadI2C()
+{
+	local bus_arg="$1" out_file="$2"
+	local bus_num="${bus_arg#/dev/i2c-}"
+	if ! [[ "$bus_num" =~ ^[0-9]+$ ]]; then
+		echo "hat-probe: invalid I2C bus '$bus_arg' (expected /dev/i2c-N or N)" >&2
+		return 1
+	fi
+
+	# Prefer kernel at24 sysfs eeprom when bound (avoids EBUSY on i2c-dev)
+	local sysfs_eeprom="$LDTO_SYSROOT/sys/bus/i2c/devices/${bus_num}-0050/eeprom"
+	if [ -r "$sysfs_eeprom" ]; then
+		dd if="$sysfs_eeprom" of="$out_file" bs=4096 count=1 2>/dev/null || {
+			echo "hat-probe: failed reading $sysfs_eeprom" >&2
+			return 1
+		}
+		return 0
+	fi
+
+	local dev="$LDTO_SYSROOT/dev/i2c-$bus_num"
+	if [ ! -e "$dev" ]; then
+		echo "hat-probe: neither $sysfs_eeprom nor $dev found (enable H40P_I2C_1 first?)" >&2
+		return 1
+	fi
+
+	# 24C32 HAT EEPROM requires a 16-bit big-endian offset [hi, lo] in a
+	# single I2C_RDWR ioctl (8-bit SMBus fails). Strictly read-only.
+	if command -v i2ctransfer >/dev/null 2>&1; then
+		local hdr_hex eeplen off chunk hex_bytes
+		hdr_hex=$(i2ctransfer -y "$bus_num" w2@0x50 0x00 0x00 r12 2>/dev/null) || {
+			echo "hat-probe: no 24C32 HAT EEPROM responding at $dev 0x50" >&2
+			return 1
+		}
+		eeplen=$(printf '%s\n' "$hdr_hex" | awk '
+			function h2d(s,   v, i, c) {
+				sub(/^0[xX]/, "", s); s = tolower(s); v = 0
+				for (i = 1; i <= length(s); i++) {
+					c = index("0123456789abcdef", substr(s, i, 1)) - 1
+					v = v * 16 + c
+				}
+				return v
+			}
+			{
+				if (NF < 12) exit 1
+				print h2d($9) + h2d($10)*256 + h2d($11)*65536 + h2d($12)*16777216
+			}') || {
+			echo "hat-probe: short read from $dev 0x50" >&2
+			return 1
+		}
+		if [ "$eeplen" -lt 12 ] || [ "$eeplen" -gt 4096 ]; then
+			eeplen=256
+		fi
+		: > "$out_file"
+		off=0
+		while [ "$off" -lt "$eeplen" ]; do
+			chunk=$((eeplen - off))
+			[ "$chunk" -gt 32 ] && chunk=32
+			local hi lo
+			printf -v hi '0x%02x' $(( (off >> 8) & 255 ))
+			printf -v lo '0x%02x' $(( off & 255 ))
+			hex_bytes=$(i2ctransfer -y "$bus_num" w2@0x50 "$hi" "$lo" "r$chunk" 2>/dev/null) || {
+				echo "hat-probe: read failed at offset $off on $dev 0x50" >&2
+				return 1
+			}
+			printf '%s\n' "$hex_bytes" | tr ' ' '\n' | sed -n 's/^0[xX]\([0-9a-fA-F]\{2\}\)$/\\x\1/p' | while IFS= read -r b; do
+				printf "%b" "$b"
+			done >> "$out_file"
+			off=$((off + chunk))
+		done
+		return 0
+	fi
+
+	if command -v python3 >/dev/null 2>&1; then
+		python3 - "$dev" "$out_file" <<'PY' || return 1
+import ctypes, fcntl, os, struct, sys
+
+I2C_M_RD = 0x0001
+I2C_RDWR = 0x0707
+
+class I2CMsg(ctypes.Structure):
+    _fields_ = [
+        ("addr", ctypes.c_uint16),
+        ("flags", ctypes.c_uint16),
+        ("len", ctypes.c_uint16),
+        ("buf", ctypes.POINTER(ctypes.c_uint8)),
+    ]
+
+class I2CRdwrData(ctypes.Structure):
+    _fields_ = [
+        ("msgs", ctypes.POINTER(I2CMsg)),
+        ("nmsgs", ctypes.c_uint32),
+    ]
+
+def rd(fd, off, length):
+    wbuf = (ctypes.c_uint8 * 2)((off >> 8) & 0xFF, off & 0xFF)
+    rbuf = (ctypes.c_uint8 * length)()
+    msgs = (I2CMsg * 2)(
+        I2CMsg(0x50, 0, 2, wbuf),
+        I2CMsg(0x50, I2C_M_RD, length, rbuf),
+    )
+    data = I2CRdwrData(msgs, 2)
+    fcntl.ioctl(fd, I2C_RDWR, data)
+    return bytes(rbuf)
+
+dev, out_path = sys.argv[1], sys.argv[2]
+try:
+    fd = os.open(dev, os.O_RDWR)
+except OSError as e:
+    sys.stderr.write(f"hat-probe: cannot open {dev}: {e}\n")
+    sys.exit(1)
+try:
+    hdr = rd(fd, 0, 12)
+    eeplen = struct.unpack("<I", hdr[8:12])[0]
+    if eeplen < 12 or eeplen > 4096:
+        eeplen = 256
+    buf = bytearray()
+    off = 0
+    while off < eeplen:
+        chunk = min(32, eeplen - off)
+        buf.extend(rd(fd, off, chunk))
+        off += chunk
+    with open(out_path, "wb") as f:
+        f.write(buf)
+except OSError as e:
+    sys.stderr.write(f"hat-probe: I2C_RDWR read failed on {dev} 0x50: {e}\n")
+    sys.exit(1)
+finally:
+    os.close(fd)
+PY
+		return 0
+	fi
+
+	echo "hat-probe: cannot read $dev 0x50 without at24 sysfs, i2ctransfer (i2c-tools), or python3" >&2
+	return 1
+}
+
+LDTO_hat_probe()
+{
+	local bus="" file=""
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--bus)
+				bus="${2:-}"
+				[ -n "$bus" ] || { echo "hat-probe: --bus requires an argument" >&2; return 1; }
+				shift 2
+				;;
+			--bus=*)
+				bus="${1#--bus=}"
+				shift
+				;;
+			--file)
+				file="${2:-}"
+				[ -n "$file" ] || { echo "hat-probe: --file requires a path" >&2; return 1; }
+				shift 2
+				;;
+			--file=*)
+				file="${1#--file=}"
+				shift
+				;;
+			--help|-h)
+				echo "$0 hat-probe [--bus /dev/i2c-N | --file FILE]" >&2
+				echo "  Read-only probe of a Raspberry Pi HAT EEPROM (24C32 at 0x50)." >&2
+				echo "  Verifies R-Pi v1 header and per-atom CRC16; prints vendor/product/UUID" >&2
+				echo "  and suggested H40P_* overlay. Never writes to EEPROM or applies overlays." >&2
+				return 0
+				;;
+			*)
+				echo "hat-probe: unknown option '$1'" >&2
+				return 1
+				;;
+		esac
+	done
+
+	if [ -n "$bus" ] && [ -n "$file" ]; then
+		echo "hat-probe: specify either --bus or --file, not both" >&2
+		return 1
+	fi
+
+	local src_file="" tmp_file=""
+	if [ -n "$file" ]; then
+		if [ ! -r "$file" ]; then
+			echo "hat-probe: cannot read '$file'" >&2
+			return 1
+		fi
+		src_file="$file"
+	else
+		if [ -z "$bus" ]; then
+			# Auto-detect bound at24 eeprom at 0x50 first, else /dev/i2c-0
+			local cand
+			for cand in "$LDTO_SYSROOT"/sys/bus/i2c/devices/*-0050/eeprom; do
+				if [ -r "$cand" ]; then
+					bus=$(basename "$(dirname "$cand")")
+					bus="${bus%-0050}"
+					break
+				fi
+			done
+			[ -z "$bus" ] && bus="0"
+		fi
+		tmp_file=$(mktemp /tmp/ldto-hat.XXXXXX.bin) || return 1
+		LDTO_CLEANUP+=("$tmp_file")
+		LDTO_hatReadI2C "$bus" "$tmp_file" || return 1
+		src_file="$tmp_file"
+	fi
+
+	local parsed
+	parsed=$(od -An -tx1 -v "$src_file" | awk '
+		function h2d(s,   v, i, c) {
+			s = tolower(s); v = 0
+			for (i = 1; i <= length(s); i++) {
+				c = index("0123456789abcdef", substr(s, i, 1)) - 1
+				v = v * 16 + c
+			}
+			return v
+		}
+		function u16(o) { return b[o] + b[o+1]*256 }
+		function u32(o) { return b[o] + b[o+1]*256 + b[o+2]*65536 + b[o+3]*16777216 }
+		function bxor16(x, y,   r, p) {
+			r = 0; p = 1
+			while (x > 0 || y > 0) {
+				if ((x % 2) != (y % 2)) r += p
+				x = int(x / 2); y = int(y / 2); p *= 2
+			}
+			return r
+		}
+		function hat_crc16(start, count,   out, i, val, bit, bit_flag, crc, hi, j) {
+			out = 0
+			for (i = 0; i < count; i++) {
+				val = b[start + i]
+				for (bit = 0; bit < 8; bit++) {
+					bit_flag = int(out / 32768) % 2
+					out = (out * 2) % 65536
+					if (int(val / (2 ^ bit)) % 2) out += 1
+					if (bit_flag) out = bxor16(out, 32773)
+				}
+			}
+			for (i = 0; i < 16; i++) {
+				bit_flag = int(out / 32768) % 2
+				out = (out * 2) % 65536
+				if (bit_flag) out = bxor16(out, 32773)
+			}
+			crc = 0; hi = 32768; j = 1
+			for (i = 0; i < 16; i++) {
+				if (int(out / hi) % 2) crc += j
+				hi = int(hi / 2); j *= 2
+			}
+			return crc
+		}
+		function ascii_str(start, len,   s, i, v) {
+			s = ""
+			for (i = 0; i < len; i++) {
+				v = b[start + i]
+				if (v >= 32 && v <= 126) s = s sprintf("%c", v)
+			}
+			return s
+		}
+		{
+			for (i = 1; i <= NF; i++) {
+				b[n++] = h2d($i)
+			}
+		}
+		END {
+			if (n < 12) {
+				print "ERR\tEEPROM image too short (" n " bytes; need >= 12)"
+				exit 1
+			}
+			if (b[0] != 82 || b[1] != 45 || b[2] != 80 || b[3] != 105) {
+				printf "ERR\tInvalid HAT signature (got %02x %02x %02x %02x, expected 52 2d 50 69 \"R-Pi\")\n", b[0], b[1], b[2], b[3]
+				exit 1
+			}
+			ver = b[4]
+			if (ver != 1) {
+				print "ERR\tUnsupported HAT EEPROM format version " ver " (expected 1)"
+				exit 1
+			}
+			numatoms = u16(6)
+			eeplen = u32(8)
+			if (eeplen < 12 || eeplen > n) {
+				print "ERR\tTruncated HAT EEPROM (header eeplen=" eeplen ", available=" n ")"
+				exit 1
+			}
+			off = 12
+			vendor = ""; product = ""; uuid = ""; pid = -1; pver = -1
+			has_gpio = 0; has_dt = 0; dt_len = 0
+			for (a = 0; a < numatoms; a++) {
+				if (off + 8 > eeplen) {
+					print "ERR\tTruncated atom header at index " a " (offset " off ")"
+					exit 1
+				}
+				atype = u16(off)
+				acount = u16(off + 2)
+				dlen = u32(off + 4)
+				if (dlen < 2 || off + 8 + dlen > eeplen) {
+					print "ERR\tInvalid atom " a " dlen=" dlen " at offset " off
+					exit 1
+				}
+				stored_crc = u16(off + 8 + dlen - 2)
+				calc_crc = hat_crc16(off, 8 + dlen - 2)
+				if (stored_crc != calc_crc) {
+					printf "ERR\tAtom %d (type=0x%04x) CRC16 mismatch (got 0x%04x, expected 0x%04x)\n", a, atype, calc_crc, stored_crc
+					exit 1
+				}
+				pay = off + 8
+				plen = dlen - 2
+				if (atype == 1) {
+					if (plen < 22) {
+						print "ERR\tVendor info atom too short (" plen " bytes)"
+						exit 1
+					}
+					uuid = sprintf("%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x",
+						b[pay+3], b[pay+2], b[pay+1], b[pay+0],
+						b[pay+5], b[pay+4], b[pay+7], b[pay+6],
+						b[pay+9], b[pay+8],
+						b[pay+15], b[pay+14], b[pay+13], b[pay+12], b[pay+11], b[pay+10])
+					pid = u16(pay + 16)
+					pver = u16(pay + 18)
+					vslen = b[pay + 20]
+					pslen = b[pay + 21]
+					if (22 + vslen + pslen > plen) {
+						print "ERR\tVendor info string lengths exceed atom payload"
+						exit 1
+					}
+					vendor = ascii_str(pay + 22, vslen)
+					product = ascii_str(pay + 22 + vslen, pslen)
+				} else if (atype == 2) {
+					has_gpio = 1
+				} else if (atype == 3) {
+					has_dt = 1
+					dt_len = plen
+				}
+				off += 8 + dlen
+			}
+			printf "OK\t%d\t%d\t%d\t%s\t%s\t%d\t%d\t%s\t%d\t%d\n", ver, numatoms, eeplen, vendor, product, pid, pver, uuid, has_gpio, dt_len
+		}
+	') || {
+		local err_msg="${parsed#ERR	}"
+		echo "hat-probe: ${err_msg:-failed to parse HAT EEPROM}" >&2
+		return 1
+	}
+
+	local status ver numatoms eeplen vendor product pid pver uuid has_gpio dt_len
+	IFS=$'\t' read -r status ver numatoms eeplen vendor product pid pver uuid has_gpio dt_len <<<"$parsed"
+	if [ "$status" != "OK" ]; then
+		echo "hat-probe: ${parsed#ERR	}" >&2
+		return 1
+	fi
+
+	echo "Signature: R-Pi (v${ver}, ${numatoms} atom(s), ${eeplen} bytes, CRC16 OK)"
+	[ -n "$vendor" ] && echo "Vendor:    $vendor"
+	[ -n "$product" ] && echo "Product:   $product"
+	if [ "${pid:- -1}" -ge 0 ] 2>/dev/null; then
+		printf 'PID:       0x%04x  PVer: 0x%04x\n' "$pid" "$pver"
+	fi
+	[ -n "$uuid" ] && echo "UUID:      $uuid"
+	local atoms=""
+	[ "$has_gpio" = "1" ] && atoms="${atoms:+$atoms, }gpio-map"
+	[ "${dt_len:-0}" -gt 0 ] 2>/dev/null && atoms="${atoms:+$atoms, }dt-blob(${dt_len}B)"
+	[ -n "$atoms" ] && echo "Atoms:     $atoms"
+
+	# Suggest matching H40P_* alias (read-only; never auto-applied)
+	LDTO_loadMap
+	local match_str="${vendor,,} ${product,,}"
+	local sug=""
+	case "$match_str" in
+		*hifiberry*dac*|*pcm5102*) sug="H40P_I2S_0_PCM5102A" ;;
+		*wm8960*) sug="H40P_I2S_0_WM8960" ;;
+		*pitft*2.2*|*ili9340*|*ili9341*) sug="H40P_SPI_0_1CS_PITFT22" ;;
+		*waveshare*3.5*) sug="H40P_SPI_0_2CS_LCD_35_WAVESHARE" ;;
+		*ds3231*) sug="H40P_I2C_0_DS3231" ;;
+		*mcp2515*) sug="H40P_SPI_0_1CS_MCP2515_CAN0" ;;
+		*enc28j60*) sug="H40P_SPI_0_1CS_ENC28J60" ;;
+		*sense\ hat*) sug="H40P_I2C_0" ;;
+	esac
+	if [ -n "$sug" ]; then
+		if [[ -v "MAP_ALIAS_DT[$sug]" ]]; then
+			echo "Suggested: ldto enable $sug  (${MAP_ALIAS_DT[$sug]})"
+		else
+			echo "Suggested: $sug (not available in $BOARD dt.map)"
+		fi
+	else
+		echo "Suggested: (none — unknown HAT; check 'ldto list')"
+	fi
+	return 0
+}
+
 LDTO_help(){
-	echo "$0 list"
+	echo "$0 list [--all|-a]"
 	echo "$0 status"
 	echo "$0 active [DTBO]"
-	echo "$0 enable [--dry-run|-n] [--no-preflight] [DTBO]  # deps + conflicts + live preflight"
+	echo "$0 enable [--dry-run|-n] [--no-preflight] [DTBO [pin=N|bcm=N|addr=0xHH]]  # deps + conflicts + live preflight"
 	echo "$0 disable [DTBO]"
 	echo "$0 info [DTBO]     # description, deps, gpio.map pinout"
 	echo "$0 conflicts [DTBO]...  # pin occupancy / collisions (deps + active)"
+	echo "$0 hat-probe [--bus /dev/i2c-N | --file FILE]  # read-only Pi HAT EEPROM probe"
 	echo "$0 current"
-	echo "$0 merge [--dry-run|-n] [--force] [--no-check] [DTBO]  # conflicts + chain + after-check; staged ESP write"
-	echo "$0 show"
+	echo "$0 merge [--dry-run|-n] [--force] [--no-check] [DTBO [pin=N|bcm=N|addr=0xHH]]  # conflicts + chain + after-check; staged ESP write"
+	echo "$0 show [DTBO|ALIAS]  # decompile ESP override or one overlay"
 	echo "$0 diff"
 	echo "$0 edit            # edit ESP override (dtc fail-closed)"
 	echo "$0 reset"
@@ -3686,8 +4657,9 @@ if [ ! -z "$1" ]; then
 	shift
 fi
 cmd_lc=${cmd,,}
+cmd_fn=${cmd_lc//-/_}
 # R11: unknown subcommand → help, not bash "command not found"
-if ! declare -F "LDTO_${cmd_lc}" >/dev/null 2>&1; then
+if ! declare -F "LDTO_${cmd_fn}" >/dev/null 2>&1; then
 	echo "$0: unknown command '$cmd'" >&2
 	LDTO_help
 	exit 1
@@ -3701,7 +4673,7 @@ for a in "$@"; do
 	esac
 done
 case "$cmd_lc" in
-	help|list|info|conflicts)
+	help|list|info|conflicts|hat-probe)
 		# host-side OK (no configfs / firmware)
 		;;
 	enable)
@@ -3737,4 +4709,4 @@ case "$cmd_lc" in
 		LDTO_requireConfigFS || exit 1
 		;;
 esac
-LDTO_${cmd_lc} "$@"
+LDTO_${cmd_fn} "$@"

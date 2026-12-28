@@ -794,5 +794,194 @@ run merge --force pwm-e
 check "a hand-saved override carrying U-Boot's fix-ups: warned" says "carries U-Boot's DT fix-ups"
 rm -f "$OVR"
 
+# --- ldto list (--all) and show (H40P alias, legacy symlink, missing) ---
+run list
+check "ldto list: hides same-dir legacy symlink spicc by default" bash -c "! printf '%s\n' \"\$1\" | grep -q '^spicc '" _ "$OUT"
+check "ldto list: includes canonical spi-cc-1cs" bash -c "printf '%s\n' \"\$1\" | grep -q '^spi-cc-1cs '" _ "$OUT"
+run list --all
+check "ldto list --all: includes legacy symlink spicc" bash -c "printf '%s\n' \"\$1\" | grep -q '^spicc '" _ "$OUT"
+run show H40P_I2C_0
+check "ldto show H40P_I2C_0: resolves dt.map alias with no override DTB" rc_is 0
+check "...and prints i2c_AO overlay DTS" says "i2c_AO"
+run show spicc
+check "ldto show spicc: resolves legacy symlink" rc_is 0
+check "...and prints spicc overlay DTS" says "spicc"
+run show nonexistent-overlay-xyz
+check "ldto show unknown: fails cleanly" rc_is 1
+run show i2c-ao spicc
+check "ldto show two args: refused" rc_is 1
+
+# --- Parameterized overlays (pin=, bcm=, addr=) ---
+rm -f "$OVR"
+boot
+run merge w1-gpio-7j1-7 pin=11
+check "param pin=11 (cross-bank gpio->gpio_ao): merge succeeds" rc_is 0
+check "...records w1-gpio-7j1-7:pin=11 in override" [ "$(fdtget -ts "$OVR" /chosen libretech,ldto-merged)" = "w1-gpio-7j1-7:pin=11" ]
+check "...creates renamed node /onewire-p11" fdtget "$OVR" /onewire-p11 compatible
+check "...resolves gpios phandle to gpio_ao (not gpio) and line 0x08" bash -c '
+	ao_ph=$(fdtget -t u "$1" /soc/bus@c8100000/pinctrl@14/bank@14 phandle 2>/dev/null)
+	gp=$(fdtget -t u "$1" /onewire-p11 gpios 2>/dev/null)
+	[ -n "$ao_ph" ] && [ "$gp" = "$ao_ph 8 0" ]
+' _ "$OVR"
+run merge w1-gpio-7j1-7 bcm=17
+check "param bcm=17 normalizes to pin=11 and deduplicates as already merged" rc_is 0
+check "...reports already merged" says "already merged"
+run merge w1-gpio-7j1-7
+check "default w1-gpio-7j1-7 (pin 7) stacks cleanly with pin=11" rc_is 0
+check "...both /onewire and /onewire-p11 present" bash -c 'fdtget "$1" /onewire compatible >/dev/null && fdtget "$1" /onewire-p11 compatible >/dev/null' _ "$OVR"
+run conflicts w1-gpio-7j1-7 pin=11 pwm-ao-a
+check "param conflicts: w1-gpio pin=11 clashes with pwm-ao-a (7J1.11)" rc_is 2
+run conflicts w1-gpio-7j1-7 pin=13 pwm-ao-a
+check "param conflicts: w1-gpio pin=13 does not clash with pwm-ao-a" rc_is 0
+run merge w1-gpio-7j1-7 pin=15
+check "param electrical hazard: TEST_N (7J1.15) refused" rc_is 1
+check "...names electrical hazard" says "electrical hazard"
+run show w1-gpio-7j1-7 pin=11
+check "ldto show w1-gpio-7j1-7 pin=11: decompiles patched dtbo" rc_is 0
+check "...shows renamed node onewire-p11 and gpio_ao fixup" bash -c 'printf "%s" "$1" | grep -q "onewire-p11" && printf "%s" "$1" | grep -q "gpio_ao"' _ "$OUT"
+run enable --dry-run w1-gpio-7j1-7 pin=13
+check "ldto enable --dry-run param: shows [apply], not [MISSING-dtbo]" bash -c 'printf "%s" "$1" | grep -q "\[apply\]" && ! printf "%s" "$1" | grep -q "MISSING-dtbo"' _ "$OUT"
+# Active parameterized configfs overlay + second enable (LDTO_buildLiveBase) + disable bcm=17
+rm -f "$OVR"
+boot
+mkdir -p "$CFG"
+PATH="$S/shim-alias:$PATH" run enable w1-gpio-7j1-7 pin=11
+check "runtime enable w1-gpio-7j1-7 pin=11: applied" rc_is 0
+run enable --dry-run pwm-e
+check "live preflight with active param overlay in configfs: succeeds without missing .dtbo warning" bash -c '[ "$1" -eq 0 ] && ! printf "%s" "$2" | grep -q "has no local .dtbo"' _ "$RC" "$OUT"
+printf '#!/bin/sh\nrm -rf "$@"\n' > "$S/shim-alias/rmdir"
+chmod +x "$S/shim-alias/rmdir"
+PATH="$S/shim-alias:$PATH" run disable w1-gpio-7j1-7 bcm=17
+check "runtime disable w1-gpio-7j1-7 bcm=17 (resolves to pin=11): succeeds" rc_is 0
+rm -rf "$CFG"
+run merge gpio-key-power-2j3-6 pin=11
+check "param scope guard: interrupts-extended overlay refused" rc_is 1
+check "...explains interrupts-extended limit" says "interrupts-extended"
+
+# I2C addr= parameterization + stacking with default 0x68
+rm -f "$OVR"
+boot
+run merge i2c-ao-ds3231
+check "i2c-ao-ds3231 default 0x68 merges cleanly" rc_is 0
+run merge i2c-ao-ds3231 addr=0x69
+check "param addr=0x69 stacks cleanly with default 0x68" rc_is 0
+check "...both rtc@68 and rtc@69 present with distinct reg" bash -c '
+	r68=$(fdtget -t x "$1" /soc/bus@c8100000/i2c@500/rtc@68 reg 2>/dev/null)
+	r69=$(fdtget -t x "$1" /soc/bus@c8100000/i2c@500/rtc@69 reg 2>/dev/null)
+	[ "$r68" = "68" ] && [ "$r69" = "69" ]
+' _ "$OVR"
+run merge H40P_I2C_1_DS3231 addr=0x69
+check "param addr=0x69 via H40P alias resolves and merges cleanly" rc_is 0
+run merge H40P_I2C_1_DS3231 addr=0x80
+check "param addr=0x80 out of 7-bit range: refused" rc_is 1
+
+# I2C addr= with __local_fixups__ (wm8960@1a -> wm8960@1b on aml-a311d-cc)
+OUT=$(VENDOR=libre-computer BOARD=aml-a311d-cc "$LDTO" show i2s-a-wm8960 addr=0x1b 2>&1)
+RC=$?
+check "param addr=0x1b on wm8960 with __local_fixups__: succeeds" rc_is 0
+check "...renames wm8960@1a to wm8960@1b everywhere including __local_fixups__" bash -c 'printf "%s" "$1" | grep -q "wm8960@1b" && ! printf "%s" "$1" | grep -q "wm8960@1a"' _ "$OUT"
+
+# Allwinner 3-cell gpios (pio bank/pin/flags) parameterization check
+mkdir -p "$S/aw-tree/libre-computer/all-h3-cc-h3/dt"
+cp -f libre-computer/all-h3-cc-h3/gpio.map "$S/aw-tree/libre-computer/all-h3-cc-h3/gpio.map"
+cp -f "$PWD/ldto" "$S/aw-tree/ldto"
+cat > "$S/aw-tree/libre-computer/all-h3-cc-h3/dt/w1-gpio.dts" <<'EOF'
+/dts-v1/;
+/plugin/;
+/ {
+	fragment@0 {
+		target-path = "/";
+		__overlay__ {
+			onewire {
+				compatible = "w1-gpio";
+				gpios = <&pio 0 2 0>;
+				status = "okay";
+			};
+		};
+	};
+};
+EOF
+dtc -@ -q -I dts -O dtb -o "$S/aw-tree/libre-computer/all-h3-cc-h3/dt/w1-gpio.dtbo" "$S/aw-tree/libre-computer/all-h3-cc-h3/dt/w1-gpio.dts"
+AW_BASE="$PWD/build/base-dtb/allwinner/sun8i-h3-libretech-all-h3-cc.dtb"
+mkdir -p "$S/aw-sysroot/sys/firmware"
+if [ -f "$AW_BASE" ]; then
+	cp -f "$AW_BASE" "$S/aw-sysroot/sys/firmware/fdt"
+fi
+OUT=$(LDTO_SYSROOT="$S/aw-sysroot" VENDOR=libre-computer BOARD=all-h3-cc-h3 "$S/aw-tree/ldto" enable --dry-run w1-gpio pin=12 2>&1)
+RC=$?
+check "Allwinner 3-cell param pin=12 (PG11): dry-run succeeds against real H3 base DTB" rc_is 0
+check "...resolves 7J1.12 PG11" says "PG11"
+
+# --- Read-only HAT EEPROM probe (ldto hat-probe) ---
+python3 - "$S" <<'PY'
+import os, struct, sys
+
+def getcrc(data: bytes) -> int:
+    out = 0
+    for b in data:
+        for bit in range(8):
+            bit_flag = (out >> 15) & 1
+            out = ((out << 1) & 0xFFFF) | ((b >> bit) & 1)
+            if bit_flag:
+                out ^= 0x8005
+    for _ in range(16):
+        bit_flag = (out >> 15) & 1
+        out = (out << 1) & 0xFFFF
+        if bit_flag:
+            out ^= 0x8005
+    crc = 0
+    for i in range(16):
+        if out & (1 << (15 - i)):
+            crc |= 1 << i
+    return crc
+
+def make_hat(vendor: str, product: str, pid: int = 1, pver: int = 1) -> bytes:
+    vb, pb = vendor.encode("ascii"), product.encode("ascii")
+    uuid_bytes = bytes(range(16))
+    payload = uuid_bytes + struct.pack("<HHBB", pid, pver, len(vb), len(pb)) + vb + pb
+    dlen = len(payload) + 2
+    atom_hdr = struct.pack("<HHI", 0x0001, 0, dlen)
+    crc = getcrc(atom_hdr + payload)
+    atom = atom_hdr + payload + struct.pack("<H", crc)
+    eeplen = 12 + len(atom)
+    hdr = b"R-Pi" + struct.pack("<BBHI", 1, 0, 1, eeplen)
+    return hdr + atom
+
+root = sys.argv[1]
+good = make_hat("Adafruit", "PiTFT 2.2 HAT", pid=0x0022, pver=0x0001)
+unk = make_hat("Acme Corp", "Custom Sensor Board", pid=0x0099, pver=0x0002)
+bad_crc = bytearray(good)
+bad_crc[-1] ^= 0xFF
+bad_sig = b"NOPE" + good[4:]
+
+open(os.path.join(root, "hat-pitft.bin"), "wb").write(good)
+open(os.path.join(root, "hat-unknown.bin"), "wb").write(unk)
+open(os.path.join(root, "hat-badcrc.bin"), "wb").write(bytes(bad_crc))
+open(os.path.join(root, "hat-badsig.bin"), "wb").write(bad_sig)
+open(os.path.join(root, "hat-short.bin"), "wb").write(good[:8])
+os.makedirs(os.path.join(root, "sys/bus/i2c/devices/0-0050"), exist_ok=True)
+open(os.path.join(root, "sys/bus/i2c/devices/0-0050/eeprom"), "wb").write(good)
+PY
+
+run hat-probe --file "$S/hat-pitft.bin"
+check "hat-probe valid known HAT: succeeds" rc_is 0
+check "...verifies R-Pi v1 + CRC16 OK" says "CRC16 OK"
+check "...prints Vendor and Product" says "PiTFT 2.2 HAT"
+check "...suggests H40P_SPI_0_1CS_PITFT22" says "ldto enable H40P_SPI_0_1CS_PITFT22"
+run hat-probe --file "$S/hat-unknown.bin"
+check "hat-probe valid unknown HAT: succeeds" rc_is 0
+check "...reports unknown HAT suggestion" says "unknown HAT"
+run hat-probe --file "$S/hat-badcrc.bin"
+check "hat-probe corrupt CRC16: fails" rc_is 1
+check "...reports CRC16 mismatch" says "CRC16 mismatch"
+run hat-probe --file "$S/hat-badsig.bin"
+check "hat-probe bad signature: fails" rc_is 1
+check "...reports invalid signature" says "Invalid HAT signature"
+run hat-probe --file "$S/hat-short.bin"
+check "hat-probe truncated image: fails" rc_is 1
+run hat-probe --bus /dev/i2c-0
+check "hat-probe sysfs at24 eeprom path: succeeds without /dev/i2c-0" rc_is 0
+check "...reads known HAT from sysfs eeprom" says "PiTFT 2.2 HAT"
+
 echo "ldto merge lifecycle: $pass pass, $fail fail"
 [ "$fail" -eq 0 ]

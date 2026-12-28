@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+/*
+ * Copyright (c) 2026 Da Xue <da@libre.computer>
+ * Author: Da Xue <da@libre.computer>
+ */
+/*
+ * Summary: I2S (TDM_A) on 40P header 7J1 pins 12 (BCLK), 35 (LRCK), 38 (DIN), 40 (DOUT)
+ *
+ * Pins (Header.Pin  Name  Pad  Ref — cross-ref gpio.map):
+ *   7J1.12   GPIOX_11      BF34    PCM_CLK
+ *   7J1.35   GPIOX_10      BD31    PCM_SYNC
+ *   7J1.38   GPIOX_8       BB34    PCM_DIN
+ *   7J1.40   GPIOX_9       BD34    PCM_DOUT
+ *
+ * Resource-provides: bus:tdmif_a
+ *
+ * Notes:
+ *   Enables TDM_A pinctrl on the Raspberry Pi I2S header pins and adds
+ *   RX lane 1 (DIN1 on pin 38) alongside base TX lane 0 (DOUT0 on pin 40)
+ *   on /sound/dai-link-6. Pair with a codec overlay (i2s-a-pcm5102a,
+ *   i2s-a-wm8960) and merge for next boot (sound card probes at boot).
+ */
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "libre-computer,aml-a311d-cc",
+		"libretech,aml-a311d-cc",
+		"libre-computer,aml-a311d-cc-v01",
+		"libretech,aml-a311d-cc-v01",
+		"libre-computer,aml-s905d3-cc",
+		"libretech,aml-s905d3-cc",
+		"libre-computer,aml-s905d3-cc-v01",
+		"libretech,aml-s905d3-cc-v01",
+		"amlogic,a311d",
+		"amlogic,g12b",
+		"amlogic,s905d3",
+		"amlogic,sm1";
+
+	fragment@0 {
+		target = <&tdmif_a>;
+
+		__overlay__ {
+			pinctrl-0 = <&tdm_a_sclk_pins>, <&tdm_a_fs_pins>,
+				    <&tdm_a_dout0_pins>, <&tdm_a_din1_pins>;
+			pinctrl-names = "default";
+		};
+	};
+
+	fragment@1 {
+		target-path = "/sound/dai-link-6";
+
+		__overlay__ {
+			dai-tdm-slot-rx-mask-1 = <1 1>;
+		};
+	};
+};

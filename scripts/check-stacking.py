@@ -78,7 +78,7 @@ def ldto_claims(board: str) -> dict:
     text = (ROOT / "ldto").read_text().split("\nLDTO_requireConfigFS()")[0]
     text = re.sub(r"(?m)^cd \$\(dirname.*$", "", text)
     env = dict(os.environ, VENDOR="libre-computer", BOARD=board)
-    out = subprocess.run(["bash", "-c", text + DRIVER], cwd=ROOT, env=env,
+    out = subprocess.run(["bash", "-s"], input=text + DRIVER, cwd=ROOT, env=env,
                          capture_output=True, text=True).stdout
     claims: dict = {}
     cur = None
