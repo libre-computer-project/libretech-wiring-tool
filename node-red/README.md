@@ -22,6 +22,9 @@ board Node-RED runs on, so it shows every mapped header under its own pin names.
 - Read and write access to `/dev/gpiochip*` for the user Node-RED runs as. Libre
   Computer images give it to the `gpio` group.
 
+Tried on Sweet Potato V2, Solitude, ROC-RK3399-PC and Tritium (H5). The other boards'
+pin lists come from the same maps `lgpio` uses, but the nodes have not run on them.
+
 ## Behaviour to know
 
 - **Pin 15 on Le, Sweet and Das Potato is refused.** It is the SoC's `TEST_N`: as
