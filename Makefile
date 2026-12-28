@@ -261,6 +261,9 @@ $(PREFIX)/libre-computer/%/dt.map: boarddirs
 		install -p -m 644 $(patsubst $(PREFIX)/%,%,$@) $@; \
 	fi
 
+$(PREFIX)/libre-computer/%/rpi.map: boarddirs
+	install -p -m 644 $(patsubst $(PREFIX)/%,%,$@) $@
+
 $(PREFIX)/libre-computer/%/dt.config: boarddirs
 	install -p -m 644 $(patsubst $(PREFIX)/%,%,$@) $@
 
