@@ -897,6 +897,7 @@ def pins_row_warnings(where: str, header: str,
 H40P_SLOTS: dict[str, frozenset[int]] = {
     "I2C_0": frozenset({3, 5}),
     "I2C_1": frozenset({27, 28}),
+    "I2S_0": frozenset({12, 35, 38, 40}),
     "SPI_0_1CS": frozenset({19, 21, 23, 24}),
     "SPI_0_2CS": frozenset({19, 21, 23, 24, 26}),
     "SPI_1_1CS": frozenset({38, 35, 40, 12}),
@@ -963,6 +964,8 @@ SLOT_CASES = [
     # (key, expected slot or None)
     ("H40P_SPI_0_2CS_LCD_35_MHS3528", "SPI_0_2CS"),
     ("H40P_I2C_0", "I2C_0"),
+    ("H40P_I2S_0", "I2S_0"),
+    ("H40P_I2S_0_PCM5102A", "I2S_0"),
     ("H40P_UART_P5_P3", "UART_P5_P3"),
     ("H40P_PWM_P38", "PWM_P38"),
     ("H40P_UART_DEBUG", None),

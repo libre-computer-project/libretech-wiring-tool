@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+/*
+ * Copyright (c) 2026 Da Xue <da@libre.computer>
+ * Author: Da Xue <da@libre.computer>
+ */
+/*
+ * Summary: PPS GPIO input on 40P header J1 pin 12 (Raspberry Pi default)
+ *
+ * Pins (Header.Pin  Name  Pad  Ref — cross-ref gpio.map):
+ *   J1.12    GPIO2_A6      M19     GPIO2_A6_U/PWM2
+ *
+ * Resource-provides: label:pps_gpio
+ */
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/pinctrl/rockchip.h>
+
+/ {
+	compatible = "libre-computer,roc-rk3328-cc",
+		"libretech,roc-rk3328-cc",
+		"libre-computer,roc-rk3328-cc-v2",
+		"libretech,roc-rk3328-cc-v2",
+		"rockchip,rk3328";
+
+	fragment@0 {
+		target-path = "/";
+
+		__overlay__ {
+			pps_gpio: pps-gpio {
+				compatible = "pps-gpio";
+				gpios = <&gpio2 RK_PA6 GPIO_ACTIVE_HIGH>;
+				status = "okay";
+			};
+		};
+	};
+};

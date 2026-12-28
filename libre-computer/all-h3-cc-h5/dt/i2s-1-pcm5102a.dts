@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+/*
+ * Copyright (c) 2026 Da Xue <da@libre.computer>
+ * Author: Da Xue <da@libre.computer>
+ */
+/*
+ * Summary: PCM5102A I2S DAC (HiFiBerry DAC compatible) on 40P header I2S0 (I2S1)
+ *
+ * Requires: i2s-1
+ * Resource-requires: bus:i2s1
+ * Resource-provides: codec:i2s1
+ */
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "libre-computer,all-h3-cc-h3",
+		"libretech,all-h3-cc-h3",
+		"libre-computer,all-h3-cc-h2p",
+		"libretech,all-h3-cc-h2p",
+		"libre-computer,all-h3-cc-h5",
+		"libretech,all-h3-cc-h5",
+		"allwinner,sun8i-h3",
+		"allwinner,sun8i-h2-plus",
+		"allwinner,sun50i-h5";
+
+	fragment@0 {
+		target-path = "/";
+
+		__overlay__ {
+			i2s1_pcm5102a: codec-pcm5102a {
+				#sound-dai-cells = <0>;
+				compatible = "ti,pcm5102a";
+				status = "okay";
+			};
+
+			sound-i2s1-pcm5102a {
+				compatible = "simple-audio-card";
+				simple-audio-card,name = "PCM5102A";
+				simple-audio-card,format = "i2s";
+				simple-audio-card,bitclock-master = <&i2s1_pcm5102a_cpu>;
+				simple-audio-card,frame-master = <&i2s1_pcm5102a_cpu>;
+				status = "okay";
+
+				i2s1_pcm5102a_cpu: simple-audio-card,cpu {
+					sound-dai = <&i2s1>;
+				};
+
+				simple-audio-card,codec {
+					sound-dai = <&i2s1_pcm5102a>;
+				};
+			};
+		};
+	};
+};

@@ -391,6 +391,7 @@ with `H40P_SPI_0_1CS` on one board works with it on all of them.
 |---|---|
 | `H40P_I2C_0` | 3 (SDA), 5 (SCL) -- Raspberry Pi calls this `i2c_arm` (`/dev/i2c-1`) |
 | `H40P_I2C_1` | 27 (SDA), 28 (SCL) -- Raspberry Pi calls this `i2c_vc` / HAT ID (`/dev/i2c-0`) |
+| `H40P_I2S_0` | 12 (BCLK), 35 (LRCK), 38 (DIN), 40 (DOUT) -- Raspberry Pi PCM/I2S audio |
 | `H40P_SPI_0_1CS` | 19 (MOSI), 21 (MISO), 23 (SCLK), 24 (CS0) |
 | `H40P_SPI_0_2CS` | as `_1CS`, plus 26 (CS1) |
 | `H40P_SPI_1_1CS` | 38 (MOSI), 40 (MISO), 12 (SCLK), 35 (CS0) -- the Pi's SPI1 pins, but not its signal order (Pi: 35 MISO, 40 SCLK, 12 CE0); a Pi SPI1 HAT does not work here |

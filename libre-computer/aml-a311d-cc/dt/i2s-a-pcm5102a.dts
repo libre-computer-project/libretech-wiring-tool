@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+/*
+ * Copyright (c) 2026 Da Xue <da@libre.computer>
+ * Author: Da Xue <da@libre.computer>
+ */
+/*
+ * Summary: PCM5102A I2S DAC (HiFiBerry DAC compatible) on 40P header I2S0 (TDM_A)
+ *
+ * Requires: i2s-a
+ * Resource-requires: bus:tdmif_a
+ * Resource-provides: codec:tdmif_a
+ *
+ * Notes:
+ *   Attaches ti,pcm5102a to /sound/dai-link-6 (TDM_A) on 7J1 pins 12/35/40.
+ *   Apply at boot (ldto merge): the sound card reads its links at probe time.
+ */
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "libre-computer,aml-a311d-cc",
+		"libretech,aml-a311d-cc",
+		"libre-computer,aml-a311d-cc-v01",
+		"libretech,aml-a311d-cc-v01",
+		"libre-computer,aml-s905d3-cc",
+		"libretech,aml-s905d3-cc",
+		"libre-computer,aml-s905d3-cc-v01",
+		"libretech,aml-s905d3-cc-v01",
+		"amlogic,a311d",
+		"amlogic,g12b",
+		"amlogic,s905d3",
+		"amlogic,sm1";
+
+	fragment@0 {
+		target-path = "/";
+
+		__overlay__ {
+			i2s_a_pcm5102a: codec-pcm5102a {
+				#sound-dai-cells = <0>;
+				compatible = "ti,pcm5102a";
+				status = "okay";
+			};
+		};
+	};
+
+	fragment@1 {
+		target-path = "/sound/dai-link-6";
+
+		__overlay__ {
+			codec-2 {
+				sound-dai = <&i2s_a_pcm5102a>;
+			};
+		};
+	};
+};
