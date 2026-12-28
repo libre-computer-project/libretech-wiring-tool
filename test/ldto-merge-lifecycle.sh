@@ -841,6 +841,19 @@ check "ldto show w1-gpio-7j1-7 pin=11: decompiles patched dtbo" rc_is 0
 check "...shows renamed node onewire-p11 and gpio_ao fixup" bash -c 'printf "%s" "$1" | grep -q "onewire-p11" && printf "%s" "$1" | grep -q "gpio_ao"' _ "$OUT"
 run enable --dry-run w1-gpio-7j1-7 pin=13
 check "ldto enable --dry-run param: shows [apply], not [MISSING-dtbo]" bash -c 'printf "%s" "$1" | grep -q "\[apply\]" && ! printf "%s" "$1" | grep -q "MISSING-dtbo"' _ "$OUT"
+# Active parameterized configfs overlay + second enable (LDTO_buildLiveBase) + disable bcm=17
+rm -f "$OVR"
+boot
+mkdir -p "$CFG"
+PATH="$S/shim-alias:$PATH" run enable w1-gpio-7j1-7 pin=11
+check "runtime enable w1-gpio-7j1-7 pin=11: applied" rc_is 0
+run enable --dry-run pwm-e
+check "live preflight with active param overlay in configfs: succeeds without missing .dtbo warning" bash -c '[ "$1" -eq 0 ] && ! printf "%s" "$2" | grep -q "has no local .dtbo"' _ "$RC" "$OUT"
+printf '#!/bin/sh\nrm -rf "$@"\n' > "$S/shim-alias/rmdir"
+chmod +x "$S/shim-alias/rmdir"
+PATH="$S/shim-alias:$PATH" run disable w1-gpio-7j1-7 bcm=17
+check "runtime disable w1-gpio-7j1-7 bcm=17 (resolves to pin=11): succeeds" rc_is 0
+rm -rf "$CFG"
 run merge gpio-key-power-2j3-6 pin=11
 check "param scope guard: interrupts-extended overlay refused" rc_is 1
 check "...explains interrupts-extended limit" says "interrupts-extended"

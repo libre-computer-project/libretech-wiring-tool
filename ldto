@@ -1291,6 +1291,7 @@ LDTO_buildLiveBase()
 		applied_out=$(LDTO_orderByDeps "${applied[@]}") || return 1
 		mapfile -t applied <<<"$applied_out"
 	fi
+	LDTO_stageAllParams "${applied[@]}" || true
 	for name in "${applied[@]}"; do
 		[ -n "$name" ] || continue
 		dtbo=$(LDTO_getDTBO "$name")
@@ -1757,6 +1758,7 @@ LDTO_disable()
 	local a d deps_out
 	mapfile -t booted < <(LDTO_bootedMerged)
 	mapfile -t actives < <(LDTO_listAppliedOverlays)
+	LDTO_stageAllParams "${actives[@]}" || true
 	local st
 	for dto in "${to_remove[@]}"; do
 		st=
