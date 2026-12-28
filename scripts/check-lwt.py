@@ -346,12 +346,45 @@ def map_identity_warnings(bname: str, rows: list[dict]) -> list[str]:
                 )
 
     # --- identifiers that must be unique across the whole board ------------
+    # Deliberate hardware-verified exceptions:
+    # - CM4/CM5 connector J2 physically starts at pin 101 (pins 101..200).
+    # - Specific SoC pads wired to two physical connector pins on the same board
+    #   (CM4/5 module I2C3/I2C_AO/BOOT_5 fan-out; MT83 ACE V0.1 UART0 CON1+J4004).
+    header_pin_start = {
+        ("aml-a311d-cm", "J2"): 101,
+        ("aml-s905d3-cm", "J2"): 101,
+    }
+    shared_hardware_pads = {
+        "aml-a311d-cm": {
+            frozenset({"J1.35", "J1.80"}),
+            frozenset({"J1.36", "J1.82"}),
+            frozenset({"J1.56", "J2.147"}),
+            frozenset({"J1.58", "J2.145"}),
+            frozenset({"J1.70", "J1.93"}),
+        },
+        "aml-s905d3-cm": {
+            frozenset({"J1.35", "J1.80"}),
+            frozenset({"J1.36", "J1.82"}),
+            frozenset({"J1.56", "J2.147"}),
+            frozenset({"J1.58", "J2.145"}),
+            frozenset({"J1.70", "J1.93"}),
+        },
+        "med-mt83-ace-v01": {
+            frozenset({"CON1.8", "J4004.1"}),
+            frozenset({"CON1.10", "J4004.2"}),
+        },
+    }
+    allowed_shared = shared_hardware_pads.get(bname, set())
+
+    def is_allowed_shared(rs: list[dict]) -> bool:
+        return frozenset(where(r) for r in rs) in allowed_shared
+
     def collide(key, label, fmt):
         seen: dict = {}
         for r in ok:
             seen.setdefault(key(r), []).append(r)
         for k, rs in sorted(seen.items(), key=lambda kv: str(kv[0])):
-            if len(rs) < 2:
+            if len(rs) < 2 or is_allowed_shared(rs):
                 continue
             out.append(
                 f"{bname}: {label} {fmt(k)} on {len(rs)} header positions: "
@@ -370,19 +403,20 @@ def map_identity_warnings(bname: str, rows: list[dict]) -> list[str]:
     for r in ok:
         byname.setdefault(r["name"].rstrip("*"), []).append(r)
     for n, rs in sorted(byname.items()):
-        if len(rs) > 1:
+        if len(rs) > 1 and not is_allowed_shared(rs):
             out.append(
                 f"{bname}: SoC pad {n} on {len(rs)} header positions: "
                 + "; ".join(f"{where(r)} (ball {r['pad']})" for r in rs)
             )
 
-    # --- every physical position 1..N present ------------------------------
+    # --- every physical position start..N present --------------------------
     hdrs: dict[str, set] = {}
     for r in rows:
         if r["pin"].isdigit():
             hdrs.setdefault(r["header"], set()).add(int(r["pin"]))
     for h, pins in sorted(hdrs.items()):
-        missing = sorted(set(range(1, max(pins) + 1)) - pins)
+        start = header_pin_start.get((bname, h), 1)
+        missing = sorted(set(range(start, max(pins) + 1)) - pins)
         if missing:
             out.append(
                 f"{bname}: header {h} skips pin position(s) "

@@ -794,5 +794,22 @@ run merge --force pwm-e
 check "a hand-saved override carrying U-Boot's fix-ups: warned" says "carries U-Boot's DT fix-ups"
 rm -f "$OVR"
 
+# --- ldto list (--all) and show (H40P alias, legacy symlink, missing) ---
+run list
+check "ldto list: hides same-dir legacy symlink spicc by default" bash -c "! printf '%s\n' \"\$1\" | grep -q '^spicc '" _ "$OUT"
+check "ldto list: includes canonical spi-cc-1cs" bash -c "printf '%s\n' \"\$1\" | grep -q '^spi-cc-1cs '" _ "$OUT"
+run list --all
+check "ldto list --all: includes legacy symlink spicc" bash -c "printf '%s\n' \"\$1\" | grep -q '^spicc '" _ "$OUT"
+run show H40P_I2C_0
+check "ldto show H40P_I2C_0: resolves dt.map alias with no override DTB" rc_is 0
+check "...and prints i2c_AO overlay DTS" says "i2c_AO"
+run show spicc
+check "ldto show spicc: resolves legacy symlink" rc_is 0
+check "...and prints spicc overlay DTS" says "spicc"
+run show nonexistent-overlay-xyz
+check "ldto show unknown: fails cleanly" rc_is 1
+run show i2c-ao spicc
+check "ldto show two args: refused" rc_is 1
+
 echo "ldto merge lifecycle: $pass pass, $fail fail"
 [ "$fail" -eq 0 ]
