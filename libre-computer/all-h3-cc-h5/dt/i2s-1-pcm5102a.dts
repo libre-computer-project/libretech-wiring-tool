@@ -38,6 +38,7 @@
 				compatible = "simple-audio-card";
 				simple-audio-card,name = "PCM5102A";
 				simple-audio-card,format = "i2s";
+				simple-audio-card,mclk-fs = <128>;
 				simple-audio-card,bitclock-master = <&i2s1_pcm5102a_cpu>;
 				simple-audio-card,frame-master = <&i2s1_pcm5102a_cpu>;
 				status = "okay";

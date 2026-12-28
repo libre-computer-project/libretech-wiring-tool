@@ -40,6 +40,7 @@
 				compatible = "simple-audio-card";
 				simple-audio-card,name = "WM8960";
 				simple-audio-card,format = "i2s";
+				simple-audio-card,mclk-fs = <128>;
 				simple-audio-card,bitclock-master = <&i2s1_wm8960_cpu>;
 				simple-audio-card,frame-master = <&i2s1_wm8960_cpu>;
 				status = "okay";

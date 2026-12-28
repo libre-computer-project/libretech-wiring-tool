@@ -836,6 +836,11 @@ check "param conflicts: w1-gpio pin=13 does not clash with pwm-ao-a" rc_is 0
 run merge w1-gpio-7j1-7 pin=15
 check "param electrical hazard: TEST_N (7J1.15) refused" rc_is 1
 check "...names electrical hazard" says "electrical hazard"
+run show w1-gpio-7j1-7 pin=11
+check "ldto show w1-gpio-7j1-7 pin=11: decompiles patched dtbo" rc_is 0
+check "...shows renamed node onewire-p11 and gpio_ao fixup" bash -c 'printf "%s" "$1" | grep -q "onewire-p11" && printf "%s" "$1" | grep -q "gpio_ao"' _ "$OUT"
+run enable --dry-run w1-gpio-7j1-7 pin=13
+check "ldto enable --dry-run param: shows [apply], not [MISSING-dtbo]" bash -c 'printf "%s" "$1" | grep -q "\[apply\]" && ! printf "%s" "$1" | grep -q "MISSING-dtbo"' _ "$OUT"
 run merge gpio-key-power-2j3-6 pin=11
 check "param scope guard: interrupts-extended overlay refused" rc_is 1
 check "...explains interrupts-extended limit" says "interrupts-extended"

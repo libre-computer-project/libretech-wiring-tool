@@ -1500,12 +1500,12 @@ LDTO_enable()
 
 	if [ "$dry_run" -eq 1 ]; then
 		echo "DRY-RUN: no configfs changes" >&2
-		LDTO_printPlan "${args[@]}" || return 1
 		local -a seq
 		local seq_out
 		seq_out=$(LDTO_planSequence "${args[@]}") || return 1
 		mapfile -t seq <<<"$seq_out"
 		LDTO_stageAllParams "${seq[@]}" || return 1
+		LDTO_printPlan "${args[@]}" || return 1
 		LDTO_warnRuntimeAliases "${seq[@]}"
 		for b in "${seq[@]}"; do
 			if LDTO_listHas "$b" "${booted[@]}"; then
@@ -1675,7 +1675,11 @@ LDTO_disable()
 			return 0
 			;;
 	esac
-	if ! LDTO_requireValidNames "$@"; then
+	local folded_out
+	local -a args=()
+	folded_out=$(LDTO_foldParamArgs "$@") || return 1
+	mapfile -t args <<<"$folded_out"
+	if ! LDTO_requireValidNames "${args[@]}"; then
 		return 1
 	fi
 	LDTO_checkOFConfig RW
@@ -1685,7 +1689,7 @@ LDTO_disable()
 	# providers) so bus is not yanked under an active device (R8 / R3 mirror).
 	local -a resolved=()
 	local dto dto_real
-	for dto in "$@"; do
+	for dto in "${args[@]}"; do
 		dto_real=$(LDTO_getAliasDT "$dto")
 		if [ -z "$dto_real" ]; then
 			dto_real=$dto
@@ -3075,10 +3079,6 @@ LDTO_diff()
 
 LDTO_show()
 {
-	if [ $# -gt 1 ]; then
-		echo "$FUNCNAME: expected at most one overlay or alias argument" >&2
-		return 1
-	fi
 	if [ -z "${1:-}" ]; then
 		LDTO_checkOverrideDT
 		if [ -t 1 ]; then
@@ -3089,18 +3089,27 @@ LDTO_show()
 	else
 		case "$1" in
 			--help|-h)
-				echo "$0 show [OVERLAY|ALIAS]" >&2
+				echo "$0 show [OVERLAY|ALIAS [pin=N|bcm=N|addr=0xHH]]" >&2
 				echo "  Decompile the next-boot override DTB (no arg) or one overlay's .dtbo." >&2
 				return 0
 				;;
 		esac
-		if ! LDTO_requireValidNames "$1"; then
+		local folded_out
+		local -a sargs=()
+		folded_out=$(LDTO_foldParamArgs "$@") || return 1
+		mapfile -t sargs <<<"$folded_out"
+		if [ ${#sargs[@]} -gt 1 ]; then
+			echo "$FUNCNAME: expected at most one overlay or alias argument" >&2
+			return 1
+		fi
+		if ! LDTO_requireValidNames "${sargs[0]}"; then
 			return 1
 		fi
 		LDTO_loadMap
-		local dto="$1" dto_real dtbo_file
+		local dto="${sargs[0]}" dto_real dtbo_file
 		dto_real=$(LDTO_getAliasDT "$dto")
 		[ -n "$dto_real" ] && dto="$dto_real"
+		LDTO_stageAllParams "$dto" || return 1
 		dtbo_file=$(LDTO_getDTBO "$dto")
 		if [ -z "$dtbo_file" ]; then
 			echo "Overlay $1: .dtbo not found under $PATH_DTBO" >&2
@@ -4223,11 +4232,6 @@ LDTO_hatReadI2C()
 			echo "hat-probe: no 24C32 HAT EEPROM responding at $dev 0x50" >&2
 			return 1
 		}
-		eeplen=$(printf '%s\n' "$hdr_hex" | awk '{
-			for (i = 1; i <= NF; i++) b[i] = strtonum($i)
-			if (NF < 12) exit 1
-			# Fallback hex parse for mawk without strtonum
-		}' 2>/dev/null || true)
 		eeplen=$(printf '%s\n' "$hdr_hex" | awk '
 			function h2d(s,   v, i, c) {
 				sub(/^0[xX]/, "", s); s = tolower(s); v = 0
