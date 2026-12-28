@@ -991,6 +991,88 @@ CSI_CASES = [
 ]
 
 
+def _meta_tags(text: str) -> dict[str, str]:
+    tags: dict[str, str] = {}
+    for line in text.splitlines():
+        if not line.startswith("#"):
+            continue
+        m = re.match(r"^#([a-z0-9-]+):\s*(.+?)\s*$", line)
+        if m:
+            tags.setdefault(m.group(1), m.group(2))
+    return tags
+
+
+def compose_carrier_rows(mod_text: str, car_text: str) -> tuple[list[str], list[str]]:
+    """Compose expected carrier gpio.map TSV rows from module + carrier texts.
+    Returns (rows, errors)."""
+    mod_ff = _meta_tags(mod_text).get("form-factor")
+    car_ff = _meta_tags(car_text).get("form-factor")
+    if mod_ff and car_ff and mod_ff != car_ff:
+        return [], [f"form-factor mismatch: module={mod_ff} vs carrier={car_ff}"]
+    mod_by_pos: dict[tuple[str, str], list[str]] = {}
+    for line in mod_text.splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) >= 9:
+            mod_by_pos[(parts[0], parts[1])] = parts[2:9]
+    rows: list[str] = []
+    errs: list[str] = []
+    for line in car_text.splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) < 6:
+            errs.append(f"carrier map row has <6 columns: {line!r}")
+            continue
+        chdr, cpin, kind, mhdr, mpin, cnet = parts[:6]
+        if kind == "POWER":
+            rows.append("\t".join([chdr, cpin] + [cnet] * 7))
+        elif kind in ("NC", "CARRIER_DEV"):
+            rows.append("\t".join([chdr, cpin, kind, kind, kind, cnet, "-", cnet, "-"]))
+        elif kind == "SIGNAL":
+            mrow = mod_by_pos.get((mhdr, mpin))
+            if not mrow:
+                errs.append(f"module missing {mhdr}.{mpin} for {chdr}.{cpin} ({cnet})")
+                continue
+            ref = f"{mrow[5]} [{cnet} / {mhdr}.{mpin}]"
+            rows.append("\t".join([chdr, cpin, mrow[0], mrow[1], mrow[2], mrow[3], mrow[4], ref, mrow[6]]))
+        else:
+            errs.append(f"unknown carrier Kind {kind!r} at {chdr}.{cpin}")
+    return rows, errs
+
+
+def carrier_drift_warnings(bname: str, gpath: Path, root: Path) -> list[str]:
+    """If gpio.map declares #module: and #carrier:, verify it matches
+    libre-computer/<module>/gpio.map x carriers/<carrier>.map."""
+    text = gpath.read_text(errors="replace")
+    tags = _meta_tags(text)
+    mod = tags.get("module")
+    car = tags.get("carrier")
+    if not mod and not car:
+        return []
+    if not mod or not car:
+        return [f"{bname}: gpio.map declares only one of #module:/#carrier:"]
+    mod_path = root / "libre-computer" / mod / "gpio.map"
+    car_path = root / "carriers" / f"{car}.map"
+    if not mod_path.is_file():
+        return [f"{bname}: #module: {mod} has no {mod_path.relative_to(root)}"]
+    if not car_path.is_file():
+        return [f"{bname}: #carrier: {car} has no {car_path.relative_to(root)}"]
+    expected, errs = compose_carrier_rows(
+        mod_path.read_text(errors="replace"), car_path.read_text(errors="replace")
+    )
+    if errs:
+        return [f"{bname}: carrier compose error: {e}" for e in errs]
+    actual = [l for l in text.splitlines() if l.strip() and not l.startswith("#")]
+    if actual != expected:
+        return [
+            f"{bname}: gpio.map drifted from {mod}/gpio.map + carriers/{car}.map "
+            f"(regenerate with: tools/cm-carrier-gpio-map.sh {mod} {car})"
+        ]
+    return []
+
+
 def dt_map_entry_warnings(board_name: str, entries: list[tuple[int, str, str]]) -> list[str]:
     """Check dt.map entries for duplicate keys, duplicate targets (1:1 MAP_DT_ALIAS),
     and U-Boot BOARD_CONFIG_OV_NAME_LEN (47-byte) overflow."""
@@ -1210,6 +1292,14 @@ def self_test() -> int:
     judge("dt.map-integrity", "clean 1:1 entries pass",
           dt_map_entry_warnings("b", [(1, "H40P_I2C_0", "i2c-0"), (2, "H40P_I2C_1", "i2c-1")]),
           None)
+    _mod_sample = "#form-factor: rpi-cm4\nJ1\t58\t1\t3\t88\tGPIOAO_3\tBF13\tI2C_SDA\tI2C_AO_M0_SDA\n"
+    _car_sample = "#form-factor: rpi-cm4\nJ8\t1\tPOWER\t-\t-\t3.3V\nJ8\t3\tSIGNAL\tJ1\t58\tGPIO2\n"
+    _crows, _cerrs = compose_carrier_rows(_mod_sample, _car_sample)
+    judge("carrier-compose", "clean join keeps Desc pure and puts provenance in Ref",
+          [] if (not _cerrs and len(_crows) == 2 and _crows[1].endswith("I2C_SDA [GPIO2 / J1.58]\tI2C_AO_M0_SDA")) else [_crows, _cerrs],
+          None)
+    _, _ff_errs = compose_carrier_rows("#form-factor: sodimm-260\n", _car_sample)
+    judge("carrier-compose", "form-factor mismatch refused", _ff_errs, "form-factor mismatch")
     for label, raw, expect in EXPORT_CASES:
         doc, why = export_board("case", _export_case_rows(raw), "7J1")
         if isinstance(expect, str):
@@ -1273,6 +1363,9 @@ class Checker:
                 f"{bname}: gpio.map L{r['_line']}: expected ≥9 tab fields, "
                 f"got {r.get('cols')}"
             )
+
+        for w in carrier_drift_warnings(bname, gpath, ROOT):
+            self.warn(w)
 
         soc = BOARD_SOC.get(bname)
         if not soc:

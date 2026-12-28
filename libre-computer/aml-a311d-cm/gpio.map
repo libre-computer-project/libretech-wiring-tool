@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 # AML-A311D-CM module connector: J1 = module pins 1-100, J2 = 101-200.
 # From the AML-A311D-CM V0.2 layout export (one PCB, two BOMs).
+#form-factor: rpi-cm4
 #Header	Pin	Chip	Line	sysfs	Name	Pad	Ref	Desc
 J1	1	GND	GND	GND	GND	GND	GND	GND
 J1	2	GND	GND	GND	GND	GND	GND	GND
