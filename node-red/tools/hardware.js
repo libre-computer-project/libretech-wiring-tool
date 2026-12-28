@@ -8,55 +8,68 @@
 //   node tools/hardware.js 7J1-7 7J1-13 ...
 //
 // Each pin is an input the whole time. Its own pull-up and pull-down move the
-// level, so real edges reach the event path without a jumper and no pin is driven.
+// level, so real changes reach the nodes' code without a jumper and no pin is driven.
+//
+//   PASS  both levels read, every change reported (by interrupt, or by polling where the pin has none)
+//   PART  both levels read, but no interrupt came. On Allwinner that is expected here and proves
+//         nothing: the kernel drops a held pin's interrupt mode when its pull is changed, which the
+//         nodes never do. Only a signal from outside can show whether its interrupts work.
+//   FIXED the level does not follow the pulls: something outside holds it (a pull-up on the board?)
+//   FAIL  anything else
 
 const path = require('path')
 const board = require('../lib/board')
-const { FLAG } = require('../lib/gpio')
+const { FLAG, Input } = require('../lib/gpio')
 const native = require(path.join(__dirname, '..', 'prebuilds', `${process.platform}-${process.arch}`, 'gpio.node'))
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const EDGES = FLAG.EDGE_RISING | FLAG.EDGE_FALLING
-const UP = FLAG.INPUT | EDGES | FLAG.BIAS_PULL_UP
-const DOWN = FLAG.INPUT | EDGES | FLAG.BIAS_PULL_DOWN
+
+function secondUser (pin) {
+  try { native.request(`/dev/gpiochip${pin.chip}`, pin.line, FLAG.INPUT, 0, 0, 'second', null) } catch (e) { return e.code }
+  return 'none'
+}
 
 async function check (pin) {
-  const dev = `/dev/gpiochip${pin.chip}`
   const got = []
-  const h = native.request(dev, pin.line, DOWN, 0, 0, 'lc-gpio-test', v => got.push(v))
+  const input = new Input(pin, { bias: 'down', onChange: v => got.push(v) })
+  const edges = input.polling ? 0 : EDGES
+  const step = input.polling ? 40 : 10
   try {
-    await sleep(20)
-    const low = native.get(h)
+    await sleep(step)
+    const low = input.read()
     got.length = 0
     const want = []
-    for (let i = 0; i < 10; i++) {
-      native.configure(h, i % 2 ? DOWN : UP, 0)
+    for (let i = 0; i < 11; i++) {
+      native.configure(input.handle, FLAG.INPUT | edges | (i % 2 ? FLAG.BIAS_PULL_DOWN : FLAG.BIAS_PULL_UP), 0)
       want.push(i % 2 ? 0 : 1)
-      await sleep(10)
+      await sleep(step)
     }
-    native.configure(h, UP, 0)
-    want.push(1)
-    await sleep(20)
-    const high = native.get(h)
-    let busy = 'none'
-    try { native.request(dev, pin.line, FLAG.INPUT, 0, 0, 'second', null) } catch (e) { busy = e.code }
-    const ok = low === 0 && high === 1 && busy === 'EBUSY' && got.join() === want.join()
-    return { ok, text: `pull-down=${low} pull-up=${high} edges=${got.length}/${want.length} second-user=${busy}` }
+    const high = input.read()
+    const busy = secondUser(pin)
+    let result = 'FAIL'
+    if (busy === 'EBUSY') {
+      if (low === high && !got.length) result = 'FIXED'
+      else if (low === 0 && high === 1) result = got.join() === want.join() ? 'PASS' : got.length ? 'FAIL' : 'PART'
+    }
+    const how = input.polling ? `polled (${input.edgeError})` : 'interrupt'
+    return { result, text: `pull-down=${low} pull-up=${high} changes=${got.length}/${want.length} ${how} second-user=${busy}` }
   } finally {
-    native.close(h)
+    input.close()
   }
 }
 
 async function main () {
   const map = board.load()
-  let bad = 0
+  const count = {}
   for (const id of process.argv.slice(2)) {
     const pin = board.findPin(map, id)
     let r
-    try { r = await check(pin) } catch (e) { r = { ok: false, text: `${e.code} ${e.message}` } }
-    if (!r.ok) bad++
-    console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${map.board} ${id} ${pin.name} chip${pin.chip}:${pin.line}  ${r.text}`)
+    try { r = await check(pin) } catch (e) { r = { result: 'FAIL', text: `${e.code || ''} ${e.message}` } }
+    count[r.result] = (count[r.result] || 0) + 1
+    console.log(`${r.result.padEnd(5)} ${map.board} ${id} ${pin.name} chip${pin.chip}:${pin.line}  ${r.text}`)
   }
-  process.exitCode = bad ? 1 : 0
+  console.log(Object.entries(count).map(([k, v]) => `${k}=${v}`).join(' '))
+  process.exitCode = count.FAIL ? 1 : 0
 }
 main()

@@ -30,6 +30,9 @@ board Node-RED runs on, so it shows every mapped header under its own pin names.
 - **A pin with no free interrupt is polled** every 10 ms. The node's status says so.
 - **gpio out leaves the pin alone until its first message**, unless a start level is set.
 - **A level is not guaranteed after the flow stops.**
+- **The board is named by its firmware (DMI), or by the device tree when there is none.**
+  A compute module without DMI shows the module's pins, not the carrier's. Set
+  `LC_GPIO_VENDOR=libre-computer` and `LC_GPIO_BOARD=<board>` to name it yourself.
 - **An overlay's pins are not protected.** Driving a pin that I2C or SPI uses takes it over.
 
 ## Build and test
@@ -48,4 +51,6 @@ tools/node-red-e2e.sh <node> <red.js> <user dir> <out pin> <in pin> [refused pin
 ```
 
 `hardware.js` never drives a pin: it moves each one with the SoC's own pull-up and
-pull-down. `node-red-e2e.sh` drives the out pin and reads it back from the kernel.
+pull-down. On Allwinner boards that cannot exercise interrupts, and it says so (`PART`).
+`FIXED` is a pin the board itself holds high or low. `node-red-e2e.sh` drives the out pin
+and reads it back from the kernel.

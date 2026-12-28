@@ -7,6 +7,7 @@ const assert = require('node:assert')
 const { EventEmitter } = require('node:events')
 const { execFileSync } = require('node:child_process')
 const fs = require('node:fs')
+const os = require('node:os')
 const path = require('node:path')
 
 const board = require('../lib/board')
@@ -115,6 +116,22 @@ test('power pins, unknown pins and other boards are refused', () => {
   assert.throws(() => board.load({ vendor: 'libre-computer', board: '../../etc' }), /not a Libre Computer board/)
 })
 
+test('without DMI the device tree names the board', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-gpio-'))
+  t.after(() => fs.rmSync(dir, { recursive: true }))
+  const file = path.join(dir, 'compatible')
+  const none = () => ''
+  const tree = (...names) => { fs.writeFileSync(file, names.join('\0') + '\0'); return board.detect({}, none, file) }
+  assert.deepStrictEqual(tree('libretech,aml-s905d3-cc', 'amlogic,sm1'), { vendor: 'libre-computer', board: 'aml-s905d3-cc' })
+  assert.strictEqual(board.load(tree('libretech,roc-rk3328-cc-v2', 'libretech,roc-rk3328-cc', 'rockchip,rk3328')).board, 'roc-rk3328-cc-v2')
+  assert.throws(() => board.load(tree('raspberrypi,4-model-b', 'brcm,bcm2711')), /cannot tell which board/)
+  assert.throws(() => board.load(tree('libretech,../../etc')), /not a Libre Computer board/)
+  assert.throws(() => board.load(board.detect({}, none, path.join(dir, 'absent'))), /cannot tell which board/)
+  // DMI, when there is one, decides: on a carrier it is the only one that knows.
+  const dmi = k => ({ board_vendor: 'libre-computer', board_name: 'aml-s905x-cc' })[k]
+  assert.strictEqual(board.detect({}, dmi, file).board, 'aml-s905x-cc')
+})
+
 test('input: start level, changes, repeats, close', async () => {
   const k = fakeKernel()
   const node = makeNode(start('aml-s905x-cc', k).types['lc-gpio-in'],
@@ -122,7 +139,7 @@ test('input: start level, changes, repeats, close', async () => {
   assert.deepStrictEqual(
     [k.requests[0].p, k.requests[0].o, k.requests[0].debounce], ['/dev/gpiochip1', 98, 25000])
   assert.ok(k.requests[0].flags & gpio.FLAG.BIAS_PULL_UP)
-  await sleep(5)
+  await new Promise(resolve => setImmediate(resolve)) // after the node's own, which sends the start level
   const line = [...k.held.values()][0]
   line.cb(1)
   line.cb(1)

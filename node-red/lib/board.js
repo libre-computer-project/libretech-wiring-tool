@@ -9,6 +9,7 @@ const fs = require('fs')
 const path = require('path')
 
 const DMI = '/sys/class/dmi/id'
+const COMPATIBLE = '/proc/device-tree/compatible'
 // boards/ is filled when the package is built; a source checkout reads the maps in place.
 const MAP_ROOTS = [path.join(__dirname, '..', 'boards'), path.join(__dirname, '..', '..', 'libre-computer')]
 
@@ -27,11 +28,25 @@ function readDmi (name) {
   }
 }
 
-function detect (env = process.env) {
-  return {
-    vendor: env.LC_GPIO_VENDOR || readDmi('board_vendor'),
-    board: env.LC_GPIO_BOARD || readDmi('board_name')
+// The board the kernel's device tree names, for a system that did not boot through
+// EFI and so has no DMI table. A compute module's tree names the module, not its carrier.
+function fromDeviceTree (file) {
+  let names
+  try {
+    names = fs.readFileSync(file, 'utf8').split('\0')
+  } catch (e) {
+    return ''
   }
+  const hit = names.map(n => /^(?:libre-computer|libretech),(.+)$/.exec(n)).find(Boolean)
+  return hit ? hit[1] : ''
+}
+
+function detect (env = process.env, dmi = readDmi, compatible = COMPATIBLE) {
+  const vendor = env.LC_GPIO_VENDOR || dmi('board_vendor')
+  const board = env.LC_GPIO_BOARD || dmi('board_name')
+  if (board) return { vendor, board }
+  const named = fromDeviceTree(compatible)
+  return named ? { vendor: 'libre-computer', board: named } : { vendor, board }
 }
 
 function parseMap (text) {
@@ -70,7 +85,7 @@ function parseMap (text) {
 }
 
 function load ({ vendor, board } = detect(), roots = MAP_ROOTS) {
-  if (!board) throw new Error('cannot tell which board this is (no DMI board name)')
+  if (!board) throw new Error('cannot tell which board this is (no name in DMI or the device tree)')
   if (vendor !== 'libre-computer' || !/^[a-z0-9-]+$/.test(board)) {
     throw new Error(`not a Libre Computer board: ${vendor || 'unknown vendor'} ${board}`)
   }

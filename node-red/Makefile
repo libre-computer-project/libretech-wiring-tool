@@ -27,7 +27,7 @@ boards/%/gpio.map: ../libre-computer/%/gpio.map
 	cp -L $< $@
 
 test: all
-	node --test test/
+	node --test test/*.test.js
 
 pack: all
 	@mkdir -p build
