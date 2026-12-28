@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Libre Computer Project contributors
+'use strict'
+
+const test = require('node:test')
+const assert = require('node:assert')
+const { EventEmitter } = require('node:events')
+const { execFileSync } = require('node:child_process')
+const fs = require('node:fs')
+const path = require('node:path')
+
+const board = require('../lib/board')
+const gpio = require('../lib/gpio')
+
+const LWT = path.join(__dirname, '..', '..')
+const BOARDS = fs.readdirSync(path.join(LWT, 'libre-computer'))
+  .filter(b => fs.existsSync(path.join(LWT, 'libre-computer', b, 'gpio.map')))
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+// The kernel side of the binding: lines keyed by chip and offset.
+function fakeKernel ({ edges = null } = {}) {
+  const held = new Map()
+  const key = (p, o) => `${p}:${o}`
+  const fault = code => Object.assign(new Error(code), { code })
+  return {
+    held,
+    requests: [],
+    lineInfo: (p, o) => ({ name: '', consumer: held.has(key(p, o)) ? 'other' : '', flags: 0 }),
+    request (p, o, flags, debounce, value, consumer, cb) {
+      this.requests.push({ p, o, flags, debounce, value })
+      if (held.has(key(p, o))) throw fault('EBUSY')
+      if (edges && flags & (gpio.FLAG.EDGE_RISING | gpio.FLAG.EDGE_FALLING)) throw fault(edges)
+      const h = { k: key(p, o), value, cb }
+      held.set(h.k, h)
+      return h
+    },
+    get: h => h.value,
+    set (h, v) { h.value = v },
+    close (h) { held.delete(h.k) }
+  }
+}
+
+function fakeRed () {
+  const types = {}
+  const routes = {}
+  return {
+    types,
+    routes,
+    log: { warn () {} },
+    auth: { needsPermission: () => null },
+    httpAdmin: { get (url, perm, fn) { routes[url] = fn } },
+    nodes: {
+      createNode () {},
+      registerType (name, fn) { types[name] = fn }
+    }
+  }
+}
+
+function makeNode (Type, config) {
+  const node = new EventEmitter()
+  node.sent = []
+  node.errors = []
+  node.status = s => { node.last = s }
+  node.error = e => node.errors.push(e)
+  node.log = () => {}
+  node.send = m => node.sent.push(m)
+  Type.call(node, config)
+  node.input = payload => new Promise(resolve => node.emit('input', { payload }, () => {}, resolve))
+  return node
+}
+
+function start (boardName, kernel) {
+  process.env.LC_GPIO_VENDOR = 'libre-computer'
+  process.env.LC_GPIO_BOARD = boardName
+  gpio.setBinding(kernel)
+  const RED = fakeRed()
+  require('../nodes/gpio')(RED)
+  return RED
+}
+
+test('every pin of every board resolves to the line lgpio uses', { concurrency: 8 }, () => {
+  let checked = 0
+  for (const b of BOARDS) {
+    const map = board.load({ vendor: 'libre-computer', board: b })
+    const rows = new Map()
+    for (const row of fs.readFileSync(path.join(LWT, 'libre-computer', b, 'gpio.map'), 'utf8').split('\n')) {
+      const c = row.split('\t')
+      if (row.startsWith('#') || c.length < 6 || rows.has(`${c[0]}-${c[1]}`)) continue
+      rows.set(`${c[0]}-${c[1]}`, `${c[2]}\t${c[3]}`)
+    }
+    assert.strictEqual(map.pins.length, rows.size, b)
+    for (const p of map.pins.filter(p => p.gpio)) {
+      assert.strictEqual(`${p.chip}\t${p.line}`, rows.get(p.id), `${b} ${p.id}`)
+      checked++
+    }
+  }
+  assert.ok(checked > 400, `only ${checked} pins checked`)
+  // The tool itself, on the pin with two lines and on both chips of Le Potato.
+  for (const [b, header, pin] of [['roc-rk3328-cc', 'J1', 33], ['aml-s905x-cc', '7J1', 11], ['aml-s905x-cc', '7J1', 7]]) {
+    const out = execFileSync(path.join(LWT, 'lgpio'), ['info', header, String(pin), 'gpiod'],
+      { env: { ...process.env, VENDOR: 'libre-computer', BOARD: b }, encoding: 'utf8' }).trim()
+    const p = board.findPin(board.load({ vendor: 'libre-computer', board: b }), `${header}-${pin}`)
+    assert.strictEqual(`${p.chip}\t${p.line}`, out, `${b} ${header} ${pin}`)
+  }
+})
+
+test('power pins, unknown pins and other boards are refused', () => {
+  const map = board.load({ vendor: 'libre-computer', board: 'aml-s905x-cc' })
+  assert.throws(() => board.findPin(map, '7J1-1'), /3\.3V, not a GPIO/)
+  assert.throws(() => board.findPin(map, '7J1-41'), /has no pin/)
+  for (const b of ['aml-s905x-cc', 'aml-s905x-cc-v2', 'aml-s905x-cc-v3']) {
+    assert.throws(() => board.findPin(board.load({ vendor: 'libre-computer', board: b }), '7J1-15'), /resets the board/)
+  }
+  assert.throws(() => board.load({ vendor: 'Raspberry Pi', board: 'x' }), /not a Libre Computer board/)
+  assert.throws(() => board.load({ vendor: 'libre-computer', board: '../../etc' }), /not a Libre Computer board/)
+})
+
+test('input: start level, changes, repeats, close', async () => {
+  const k = fakeKernel()
+  const node = makeNode(start('aml-s905x-cc', k).types['lc-gpio-in'],
+    { pin: '7J1-7', bias: 'up', debounce: 25, initial: true })
+  assert.deepStrictEqual(
+    [k.requests[0].p, k.requests[0].o, k.requests[0].debounce], ['/dev/gpiochip1', 98, 25000])
+  assert.ok(k.requests[0].flags & gpio.FLAG.BIAS_PULL_UP)
+  await sleep(5)
+  const line = [...k.held.values()][0]
+  line.cb(1)
+  line.cb(1)
+  line.cb(0)
+  assert.deepStrictEqual(node.sent.map(m => m.payload), [0, 1, 0])
+  assert.strictEqual(node.sent[0].topic, 'gpio/7J1-7')
+  node.emit('close')
+  assert.strictEqual(k.held.size, 0)
+  line.cb(1)
+  assert.strictEqual(node.sent.length, 3, 'message after close')
+})
+
+test('input: a pin with no interrupt is polled and debounced', async () => {
+  const k = fakeKernel({ edges: 'ENXIO' })
+  const node = makeNode(start('all-h3-cc-h3', k).types['lc-gpio-in'], { pin: '7J1-19', debounce: 40 })
+  assert.match(node.last.text, /polling/)
+  const line = [...k.held.values()][0]
+  line.value = 1
+  await sleep(15)
+  line.value = 0
+  await sleep(80)
+  assert.strictEqual(node.sent.length, 0, 'a glitch shorter than the debounce time was sent')
+  line.value = 1
+  await sleep(120)
+  assert.deepStrictEqual(node.sent.map(m => m.payload), [1])
+  node.emit('close')
+})
+
+test('output: waits for a message, accepts switch words, refuses the rest', async () => {
+  const k = fakeKernel()
+  const node = makeNode(start('aml-s905x-cc', k).types['lc-gpio-out'], { pin: '7J1-11', initial: '' })
+  assert.strictEqual(k.requests.length, 0, 'pin claimed before the first message')
+  assert.strictEqual(await node.input('on'), undefined)
+  assert.strictEqual(k.requests[0].value, 1, 'first level must be set as the pin turns to output')
+  const line = [...k.held.values()][0]
+  for (const [payload, level] of [[0, 0], [true, 1], ['off', 0], ['1', 1]]) {
+    assert.strictEqual(await node.input(payload), undefined)
+    assert.strictEqual(line.value, level)
+  }
+  for (const bad of [2, null, undefined, 'maybe', {}, '']) {
+    assert.ok(await node.input(bad) instanceof Error)
+    assert.strictEqual(line.value, 1)
+  }
+  node.emit('close')
+  assert.strictEqual(k.held.size, 0)
+})
+
+test('a pin in use is named, and the flow keeps running', () => {
+  const k = fakeKernel()
+  const RED = start('aml-s905x-cc', k)
+  makeNode(RED.types['lc-gpio-out'], { pin: '7J1-11', initial: '0' })
+  const second = makeNode(RED.types['lc-gpio-in'], { pin: '7J1-11' })
+  assert.match(second.errors[0], /pin 7J1-11 is already in use by "other"/)
+  second.emit('close')
+})
+
+test('the editor gets the board and its pins, or the reason there are none', () => {
+  let body
+  start('aml-s905x-cc', fakeKernel()).routes['/libre-computer/pins']({}, { json: b => { body = b } })
+  assert.strictEqual(body.board, 'aml-s905x-cc')
+  assert.ok(body.pins.some(p => p.id === '7J1-40' && p.gpio))
+  start('no-such-board', fakeKernel()).routes['/libre-computer/pins']({}, { json: b => { body = b } })
+  assert.match(body.error, /no pin map/)
+})

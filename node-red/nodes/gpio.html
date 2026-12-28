@@ -1,0 +1,168 @@
+<!--
+SPDX-License-Identifier: MIT
+Copyright (c) 2026 Libre Computer Project contributors
+-->
+<script type="text/javascript">
+(function () {
+  // Fill the pin list from the board Node-RED runs on. A saved pin the board
+  // does not have stays selected, so opening a flow elsewhere loses nothing.
+  function fillPins (node) {
+    const select = $('#node-input-pin')
+    const note = $('#lc-gpio-board')
+    const saved = node.pin || ''
+    $.getJSON('libre-computer/pins').done(function (data) {
+      select.empty()
+      const groups = {}
+      data.pins.forEach(function (p) {
+        if (!groups[p.header]) groups[p.header] = $('<optgroup>').attr('label', p.header).appendTo(select)
+        const about = p.blocked || p.functions.join(', ')
+        const text = p.pin + '  ' + p.name + (about ? '  (' + about + ')' : '')
+        $('<option>').val(p.id).text(text).prop('disabled', !p.gpio || !!p.blocked).appendTo(groups[p.header])
+      })
+      if (saved && !data.pins.some(function (p) { return p.id === saved && p.gpio })) {
+        $('<option>').val(saved).text(saved + '  (not on this board)').prependTo(select)
+      }
+      if (!saved) $('<option>').val('').text('Select a pin').prependTo(select)
+      select.val(saved)
+      note.text(data.error ? data.error : 'Board: ' + data.board)
+    }).fail(function () {
+      note.text('Could not read the pin list from Node-RED.')
+    })
+  }
+
+  const common = { category: 'Libre Computer', color: '#a7c7e7' }
+
+  RED.nodes.registerType('lc-gpio-in', {
+    category: common.category,
+    color: common.color,
+    icon: 'arrow-in.svg',
+    defaults: {
+      name: { value: '' },
+      pin: { value: '', required: true },
+      bias: { value: 'as-is' },
+      debounce: { value: 25, validate: function (v) { return v === '' || (Number(v) >= 0 && Number(v) <= 10000) } },
+      activeLow: { value: false },
+      initial: { value: true }
+    },
+    inputs: 0,
+    outputs: 1,
+    label: function () { return this.name || (this.pin ? 'pin ' + this.pin : 'gpio in') },
+    paletteLabel: 'gpio in',
+    labelStyle: function () { return this.name ? 'node_label_italic' : '' },
+    oneditprepare: function () { fillPins(this) }
+  })
+
+  RED.nodes.registerType('lc-gpio-out', {
+    category: common.category,
+    color: common.color,
+    icon: 'arrow-in.svg',
+    align: 'right',
+    defaults: {
+      name: { value: '' },
+      pin: { value: '', required: true },
+      initial: { value: '' },
+      drive: { value: 'push-pull' },
+      activeLow: { value: false }
+    },
+    inputs: 1,
+    outputs: 0,
+    label: function () { return this.name || (this.pin ? 'pin ' + this.pin : 'gpio out') },
+    paletteLabel: 'gpio out',
+    labelStyle: function () { return this.name ? 'node_label_italic' : '' },
+    oneditprepare: function () { fillPins(this) }
+  })
+})()
+</script>
+
+<script type="text/html" data-template-name="lc-gpio-in">
+  <div class="form-row">
+    <label for="node-input-pin"><i class="fa fa-circle"></i> Pin</label>
+    <select id="node-input-pin" style="width: 70%"></select>
+    <div id="lc-gpio-board" class="form-tips" style="margin-top: 6px"></div>
+  </div>
+  <div class="form-row">
+    <label for="node-input-bias"><i class="fa fa-long-arrow-up"></i> Pull</label>
+    <select id="node-input-bias" style="width: 70%">
+      <option value="as-is">leave as it is</option>
+      <option value="up">pull-up</option>
+      <option value="down">pull-down</option>
+      <option value="off">none</option>
+    </select>
+  </div>
+  <div class="form-row">
+    <label for="node-input-debounce"><i class="fa fa-clock-o"></i> Debounce</label>
+    <input type="number" min="0" max="10000" id="node-input-debounce" style="width: 90px"> ms
+  </div>
+  <div class="form-row">
+    <label>&nbsp;</label>
+    <input type="checkbox" id="node-input-activeLow" style="width: auto; vertical-align: top">
+    <label for="node-input-activeLow" style="width: 70%">Invert: a low pin is 1</label>
+  </div>
+  <div class="form-row">
+    <label>&nbsp;</label>
+    <input type="checkbox" id="node-input-initial" style="width: auto; vertical-align: top">
+    <label for="node-input-initial" style="width: 70%">Send the level when the flow starts</label>
+  </div>
+  <div class="form-row">
+    <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
+    <input type="text" id="node-input-name">
+  </div>
+</script>
+
+<script type="text/html" data-template-name="lc-gpio-out">
+  <div class="form-row">
+    <label for="node-input-pin"><i class="fa fa-circle"></i> Pin</label>
+    <select id="node-input-pin" style="width: 70%"></select>
+    <div id="lc-gpio-board" class="form-tips" style="margin-top: 6px"></div>
+  </div>
+  <div class="form-row">
+    <label for="node-input-initial"><i class="fa fa-play"></i> At start</label>
+    <select id="node-input-initial" style="width: 70%">
+      <option value="">leave the pin alone until a message</option>
+      <option value="0">0</option>
+      <option value="1">1</option>
+    </select>
+  </div>
+  <div class="form-row">
+    <label for="node-input-drive"><i class="fa fa-bolt"></i> Drive</label>
+    <select id="node-input-drive" style="width: 70%">
+      <option value="push-pull">push-pull</option>
+      <option value="open-drain">open drain</option>
+      <option value="open-source">open source</option>
+    </select>
+  </div>
+  <div class="form-row">
+    <label>&nbsp;</label>
+    <input type="checkbox" id="node-input-activeLow" style="width: auto; vertical-align: top">
+    <label for="node-input-activeLow" style="width: 70%">Invert: 1 drives the pin low</label>
+  </div>
+  <div class="form-row">
+    <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
+    <input type="text" id="node-input-name">
+  </div>
+</script>
+
+<script type="text/html" data-help-name="lc-gpio-in">
+  <p>Reads a header pin on a Libre Computer board and sends a message when its level changes.</p>
+  <h3>Outputs</h3>
+  <dl class="message-properties">
+    <dt>payload <span class="property-type">number</span></dt><dd><code>0</code> or <code>1</code></dd>
+    <dt>topic <span class="property-type">string</span></dt><dd><code>gpio/&lt;header&gt;-&lt;pin&gt;</code></dd>
+  </dl>
+  <h3>Details</h3>
+  <p>A pin with no free interrupt is checked every 10 ms instead, and its status says <i>polling</i>.
+  Shorter pulses can be missed there.</p>
+  <p>Header pins are 3.3 V. Do not connect 5 V to them.</p>
+</script>
+
+<script type="text/html" data-help-name="lc-gpio-out">
+  <p>Drives a header pin on a Libre Computer board.</p>
+  <h3>Inputs</h3>
+  <dl class="message-properties">
+    <dt>payload <span class="property-type">number | boolean | string</span></dt>
+    <dd><code>0</code>, <code>1</code>, <code>true</code>, <code>false</code>, <code>"on"</code> or <code>"off"</code></dd>
+  </dl>
+  <h3>Details</h3>
+  <p>A pin that an overlay uses for I2C, SPI or another function stops doing that when it is driven here.</p>
+  <p>The level is not guaranteed once the flow stops. Do not rely on it to hold a load safe.</p>
+</script>

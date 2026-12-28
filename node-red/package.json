@@ -1,0 +1,35 @@
+{
+  "name": "@libre-computer/node-red-wiring",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Node-RED nodes for the header pins of Libre Computer boards",
+  "license": "MIT",
+  "homepage": "https://github.com/libre-computer-project/libretech-wiring-tool",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/libre-computer-project/libretech-wiring-tool.git",
+    "directory": "node-red"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "os": [
+    "linux"
+  ],
+  "node-red": {
+    "version": ">=3.0.0",
+    "nodes": {
+      "lc-gpio": "nodes/gpio.js"
+    }
+  },
+  "files": [
+    "nodes",
+    "lib",
+    "boards",
+    "prebuilds",
+    "src"
+  ],
+  "scripts": {
+    "test": "node --test test/"
+  }
+}
