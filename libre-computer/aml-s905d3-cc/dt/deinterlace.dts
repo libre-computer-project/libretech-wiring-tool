@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+/*
+ * Copyright (c) 2026 Da Xue <da@libre.computer>
+ * Author: Da Xue <da@libre.computer>
+ */
+/*
+ * Summary: Enable G12B/SM1 VPU Hardware Deinterlacer (meson-di twod backend)
+ *
+ * Resource-provides: bus:di
+ *
+ * Notes:
+ *   Enables di: deinterlace@ff900000 in meson-g12-common.dtsi to bind the
+ *   meson-di drm/twod backend ("amlogic,di"). No header pins are claimed.
+ */
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "libre-computer,aml-s905d3-cc",
+		"libretech,aml-s905d3-cc",
+		"libre-computer,aml-s905d3-cc-v01",
+		"libretech,aml-s905d3-cc-v01",
+		"amlogic,s905d3",
+		"amlogic,sm1";
+
+	fragment@0 {
+		target = <&di>;
+
+		__overlay__ {
+			status = "okay";
+		};
+	};
+};
