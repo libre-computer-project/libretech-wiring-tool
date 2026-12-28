@@ -39,6 +39,7 @@ DTOS        := $(DTOS_REAL) $(DTOS_SYM)
 
 DESTGPIOMAPS	:= $(patsubst %,$(PREFIX)/%,$(wildcard libre-computer/*/gpio.map))
 DESTDTMAPS	:= $(patsubst %,$(PREFIX)/%,$(wildcard libre-computer/*/dt.map))
+DESTRPIMAPS	:= $(patsubst %,$(PREFIX)/%,$(wildcard libre-computer/*/rpi.map))
 DESTDTOCFG	:= $(patsubst %,$(PREFIX)/%,$(wildcard libre-computer/*/dt.config))
 DESTBOOTCFG	:= $(patsubst %,$(PREFIX)/%,$(wildcard libre-computer/*/boot.config))
 DESTGPIOCFG	:= $(patsubst %,$(PREFIX)/%,$(wildcard libre-computer/*/gpio.config))
@@ -297,7 +298,7 @@ $(PREFIX)/libre-computer/%.dts: libre-computer/%.dts | boarddirs dtodirs
 		install -p -m 644 "$<" $@; \
 	fi
 
-install-ldto: boarddirs $(DESTDTOCFG) $(DESTBOOTCFG) $(DESTDTMAPS) $(DESTDTBOS) $(DESTDTS) $(DEPS_FILES)
+install-ldto: boarddirs $(DESTDTOCFG) $(DESTBOOTCFG) $(DESTDTMAPS) $(DESTRPIMAPS) $(DESTDTBOS) $(DESTDTS) $(DEPS_FILES)
 	install -p -m 755 ldto $(PREFIX)
 	install -d -m 755 $(PREFIX)/scripts
 	install -p -m 755 scripts/overlay-deps.py $(PREFIX)/scripts/overlay-deps.py
