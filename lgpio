@@ -199,7 +199,7 @@ LGPIO_getRpiHeader(){
 }
 
 # True for a header pin wired to the SoC's TEST_N: while that pad is an input, a
-# low level on it resets the SoC, and a level that stays low holds it in reset.
+# low level on it takes the board down, and it can stay down until power is removed.
 LGPIO_isResetPin(){
 	local name
 	name=$(grep -i "^$1$TAB_CHAR$2$TAB_CHAR" "$MAP_FILE" | head -n 1 | cut -f 6 -d "$TAB_CHAR")
@@ -209,7 +209,7 @@ LGPIO_isResetPin(){
 # Fail, saying why, when header $2 pin $3 must not become an input. $1 = caller.
 LGPIO_refuseResetPin(){
 	if LGPIO_isResetPin "$2" "$3"; then
-		echo "$1: refused: header $2 pin $3 is TEST_N. As an input, a low level on it resets the board." >&2
+		echo "$1: refused: header $2 pin $3 is TEST_N. As an input, a low level on it takes the board down." >&2
 		echo "  Use another pin for an input. This pin works as an output: $0 set $2_$3=1" >&2
 		return 1
 	fi
@@ -251,7 +251,7 @@ LGPIO_info(){
 	fi
 	
 	if LGPIO_isResetPin "$header" "$pin"; then
-		echo "WARNING: header $header pin $pin is TEST_N: use it only as an output. As an input, a low level on it resets the board." >&2
+		echo "WARNING: header $header pin $pin is TEST_N: use it only as an output. As an input, a low level on it takes the board down." >&2
 	fi
 
 	if [ -z "$1" -o "${1,,}" = "all" ]; then
@@ -694,7 +694,7 @@ LGPIO_pinmux(){
 	local resetpin
 	for resetpin in ${pin:-$(grep -i "$filter" "$MAP_FILE" | cut -f 2 -d "$TAB_CHAR" | uniq)}; do
 		if LGPIO_isResetPin "$header" "$resetpin"; then
-			echo "WARNING: header $header pin $resetpin is TEST_N: use it only as an output. As an input, a low level on it resets the board." >&2
+			echo "WARNING: header $header pin $resetpin is TEST_N: use it only as an output. As an input, a low level on it takes the board down." >&2
 		fi
 	done
 	grep -i "$filter" "$MAP_FILE" | while IFS=$'\t' read -r h p chip line sysfs name pad ref desc; do

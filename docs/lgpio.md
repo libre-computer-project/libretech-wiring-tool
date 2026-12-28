@@ -102,7 +102,8 @@ Do not use get/set as a tight control loop.
 ### The reset pin (Le, Sweet and Das Potato, pin 15)
 
 Pin 15 on these boards is the SoC's `TEST_N`. While it is an input, a low level on
-it resets the board, and a level that stays low keeps the board in reset.
+it takes the board down. A pull-down is enough, and the board then stays down until
+its power is removed.
 
 | Command | On this pin |
 |---|---|
@@ -111,8 +112,10 @@ it resets the board, and a level that stays low keeps the board in reset.
 | `set` | works, with a warning |
 | `info`, `pinmux`, `bcm` | print the warning on stderr |
 
-Only `lgpio` refuses. `gpioget`, `gpiomon` and other programs that open the line
-themselves still can make it an input. BCM 22 on a Raspberry Pi is this position.
+`gpioget`, `gpiomon` and other programs that open the line themselves are refused
+only by a Libre Computer kernel that has the guard; it logs `TEST_N refused as an
+input`. On other kernels they can still take the board down. BCM 22 on a Raspberry Pi
+is this position.
 
 ### watch
 
