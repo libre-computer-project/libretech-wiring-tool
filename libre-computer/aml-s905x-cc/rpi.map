@@ -1,0 +1,5 @@
+# Raspberry Pi config.txt 40-pin header bus -> ldto overlay map
+i2c_arm	i2c-ao
+spi	spi-cc-1cs-spidev
+uart	uart-a
+w1-gpio	w1-gpio

@@ -212,6 +212,34 @@ LDTO_getSummary()
 	'
 }
 
+LDTO_rpimap()
+{
+	local map="$VENDOR/$BOARD/rpi.map"
+	local want="${1:-}"
+	if [ "$want" = "-h" ] || [ "$want" = "--help" ]; then
+		echo "usage: ldto rpimap [i2c_arm|spi|uart|w1-gpio]"
+		return 0
+	fi
+	[ -f "$map" ] || return 1
+	local found=0
+	while IFS="$TAB_CHAR" read -r key ov; do
+		[ -z "$key" ] && continue
+		[[ "$key" =~ ^# ]] && continue
+		[ -z "$ov" ] && continue
+		[ -f "$PATH_DTBO/$ov.dtbo" ] || [ -f "$PATH_DTBO/$ov.dts" ] || continue
+		if [ -n "$want" ]; then
+			if [ "$key" = "$want" ]; then
+				echo "$ov"
+				return 0
+			fi
+		else
+			printf '%s\t%s\n' "$key" "$ov"
+			found=1
+		fi
+	done < "$map"
+	[ -z "$want" ] && [ "$found" -eq 1 ]
+}
+
 LDTO_list()
 {
 	local dtbos
@@ -3647,7 +3675,7 @@ for a in "$@"; do
 	esac
 done
 case "$cmd_lc" in
-	help|list|info|conflicts)
+	help|list|info|conflicts|rpimap)
 		# host-side OK (no configfs / firmware)
 		;;
 	enable)
