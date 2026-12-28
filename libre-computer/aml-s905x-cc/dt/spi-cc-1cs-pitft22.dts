@@ -12,7 +12,6 @@
  *   7J1.22   GPIOX_0       A2      WIFI_SD_D0
  *   7J1.23   GPIOX_11      C4      BTPCM_CLK
  *   7J1.24   GPIOX_10      C5      BTPCM_SYNC
- *   7J1.31   GPIOX_18      B7      BT_WAKE_HOST
  *
  * Requires: spi-cc-1cs
  * Resource-provides: spi:spicc@0
@@ -21,6 +20,8 @@
  * Display stack: tinydrm (DRM tiny / panel) preferred; staging fbtft is the
  * legacy fallback when both are built. Compatible order is tinydrm-first.
  * Properties tagged "fbtft/legacy" are ignored by tinydrm (CONFIG_FB_TFT_* only).
+ * No reset-gpios: the PiTFT hats do not wire the panel reset (D/C is Pi
+ * GPIO25, pin 22). The reset line is optional.
  * - Adafruit 2.4" TFT LCD with Touchscreen Hat
  * - Adafruit 2.8" TFT LCD with Touchscreen Hat
  */
@@ -51,7 +52,6 @@
 				buswidth = <8>;	/* fbtft/legacy */
 				spi-max-frequency = <30000000>;
 				dc-gpios = <&gpio GPIOX_0 GPIO_ACTIVE_HIGH>;
-				reset-gpios = <&gpio GPIOX_18 GPIO_ACTIVE_HIGH>;
 				rotation = <90>;
 				status = "okay";
 			};

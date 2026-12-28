@@ -52,6 +52,7 @@ _COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
 _COMPAT_PROP_RE = re.compile(r"\bcompatible\s*=\s*([^;]+);")
 _STR_RE = re.compile(r'"([^"]+)"')
 _OF_COMPAT_RE = re.compile(r'\.compatible\s*=\s*"([^"]+)"')
+_FBTFT_COMPAT_RE = re.compile(r'FBTFT_REGISTER_DRIVER\s*\([^,]+,\s*"([^"]+)"')
 _ID_ENTRY_RE = re.compile(r'\{\s*"([a-zA-Z0-9._-]+)"\s*,')
 _MK_OBJ_RE = re.compile(r"obj-\$\((CONFIG_[A-Z0-9_]+)\)\s*\+?=\s*(.+)")
 _MK_MOD_RE = re.compile(r"^([a-zA-Z0-9_-]+)-(?:y|objs)\s*\+?=\s*(.+)")
@@ -104,6 +105,9 @@ def index_kernel_drivers(linux: Path) -> tuple[dict[str, set[Path]], dict[str, s
                 continue
             if ".compatible" in text:
                 for m in _OF_COMPAT_RE.finditer(text):
+                    of_map.setdefault(m.group(1), set()).add(cfile)
+            if "FBTFT_REGISTER_DRIVER" in text:
+                for m in _FBTFT_COMPAT_RE.finditer(text):
                     of_map.setdefault(m.group(1), set()).add(cfile)
             if "i2c_device_id" in text or "spi_device_id" in text:
                 for m in _ID_ENTRY_RE.finditer(text):
