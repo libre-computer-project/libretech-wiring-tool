@@ -4,6 +4,7 @@
 
 const board = require('../lib/board')
 const gpio = require('../lib/gpio')
+const overlays = require('../lib/overlays')
 
 module.exports = function (RED) {
   let map = null
@@ -21,13 +22,25 @@ module.exports = function (RED) {
     return board.findPin(map, id)
   }
 
+  // The kernel hands over a pin that an overlay has set up for I2C, SPI and so on, and
+  // that function stops working. Say so once per deploy, before the pin is taken.
+  function warnOverlay (node, id) {
+    if (node.overlay) return
+    const names = overlays.users(map).get(id)
+    if (!names) return
+    node.overlay = names.join(', ')
+    node.warn(`pin ${id} is used by the overlay ${node.overlay}: using it as a GPIO takes it away from that function`)
+  }
+
   function fail (node, err) {
     node.status({ fill: 'red', shape: 'ring', text: err.message })
     node.error(err.message)
   }
 
   function show (node, value, note) {
-    node.status({ fill: value ? 'green' : 'grey', shape: 'dot', text: note ? `${value} (${note})` : String(value) })
+    const notes = [note, node.overlay && `overlay ${node.overlay}`].filter(Boolean).join(', ')
+    const fill = node.overlay ? 'yellow' : value ? 'green' : 'grey'
+    node.status({ fill, shape: 'dot', text: notes ? `${value} (${notes})` : String(value) })
   }
 
   function GpioIn (config) {
@@ -40,7 +53,9 @@ module.exports = function (RED) {
       node.send({ topic: `gpio/${config.pin}`, payload: value })
     }
     try {
-      line = new gpio.Input(pinFor(config.pin), {
+      const pin = pinFor(config.pin)
+      warnOverlay(node, pin.id)
+      line = new gpio.Input(pin, {
         bias: config.bias || 'as-is',
         activeLow: !!config.activeLow,
         debounceMs: Math.max(0, Number(config.debounce) || 0),
@@ -64,7 +79,9 @@ module.exports = function (RED) {
     let line = null
 
     const open = level => {
-      line = new gpio.Output(pinFor(config.pin), {
+      const pin = pinFor(config.pin)
+      warnOverlay(node, pin.id)
+      line = new gpio.Output(pin, {
         initial: level,
         activeLow: !!config.activeLow,
         drive: config.drive || 'push-pull'
@@ -75,7 +92,7 @@ module.exports = function (RED) {
     if (config.initial === '0' || config.initial === '1') {
       try { open(Number(config.initial)) } catch (err) { fail(node, err) }
     } else {
-      try { pinFor(config.pin) } catch (err) { fail(node, err) }
+      try { warnOverlay(node, pinFor(config.pin).id) } catch (err) { fail(node, err) }
     }
     node.on('input', (msg, send, done) => {
       const level = gpio.toLevel(msg.payload)
@@ -101,6 +118,8 @@ module.exports = function (RED) {
 
   RED.httpAdmin.get('/libre-computer/pins', RED.auth.needsPermission('lc-gpio.read'), (req, res) => {
     if (mapError) return res.json({ error: mapError.message, pins: [] })
-    res.json({ board: map.board, rpiHeader: map.rpiHeader, pins: map.pins })
+    const used = overlays.users(map)
+    const pins = map.pins.map(p => ({ ...p, overlays: used.get(p.id) || [] }))
+    res.json({ board: map.board, rpiHeader: map.rpiHeader, pins })
   })
 }

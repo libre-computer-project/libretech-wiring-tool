@@ -15,7 +15,7 @@ Copyright (c) 2026 Libre Computer Project contributors
       const groups = {}
       data.pins.forEach(function (p) {
         if (!groups[p.header]) groups[p.header] = $('<optgroup>').attr('label', p.header).appendTo(select)
-        const about = p.blocked || p.functions.join(', ')
+        const about = p.blocked || (p.overlays.length ? 'used by overlay ' + p.overlays.join(', ') : p.functions.join(', '))
         const text = p.pin + '  ' + p.name + (about ? '  (' + about + ')' : '')
         $('<option>').val(p.id).text(text).prop('disabled', !p.gpio || !!p.blocked).appendTo(groups[p.header])
       })

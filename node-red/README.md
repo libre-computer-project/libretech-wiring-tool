@@ -24,7 +24,7 @@ board Node-RED runs on, so it shows every mapped header under its own pin names.
 
 ## Behaviour to know
 
-- **Pin 15 on Le Potato and Sweet Potato is refused.** It is the SoC's `TEST_N`: as
+- **Pin 15 on Le, Sweet and Das Potato is refused.** It is the SoC's `TEST_N`: as
   an input that reads low it resets the board, and with the pull-down on, the board
   stays off until its power is removed.
 - **A pin with no free interrupt is polled** every 10 ms. The node's status says so.
@@ -33,7 +33,9 @@ board Node-RED runs on, so it shows every mapped header under its own pin names.
 - **The board is named by its firmware (DMI), or by the device tree when there is none.**
   A compute module without DMI shows the module's pins, not the carrier's. Set
   `LC_GPIO_VENDOR=libre-computer` and `LC_GPIO_BOARD=<board>` to name it yourself.
-- **An overlay's pins are not protected.** Driving a pin that I2C or SPI uses takes it over.
+- **A pin an overlay uses is flagged, not refused.** The pin list, a warning and the node's
+  status name the overlay. Using the pin takes it away from I2C, SPI and so on. Overlays
+  that `ldto` enabled or merged are seen; those U-Boot applied from `overlays=` are not.
 
 ## Build and test
 

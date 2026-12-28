@@ -12,6 +12,7 @@ const path = require('node:path')
 
 const board = require('../lib/board')
 const gpio = require('../lib/gpio')
+const overlays = require('../lib/overlays')
 
 const LWT = path.join(__dirname, '..', '..')
 const BOARDS = fs.readdirSync(path.join(LWT, 'libre-computer'))
@@ -63,6 +64,8 @@ function makeNode (Type, config) {
   node.errors = []
   node.status = s => { node.last = s }
   node.error = e => node.errors.push(e)
+  node.warnings = []
+  node.warn = w => node.warnings.push(w)
   node.log = () => {}
   node.send = m => node.sent.push(m)
   Type.call(node, config)
@@ -194,6 +197,61 @@ test('a pin in use is named, and the flow keeps running', () => {
   const second = makeNode(RED.types['lc-gpio-in'], { pin: '7J1-11' })
   assert.match(second.errors[0], /pin 7J1-11 is already in use by "other"/)
   second.emit('close')
+})
+
+test('active overlays: enabled at runtime or merged at boot', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-gpio-'))
+  t.after(() => fs.rmSync(dir, { recursive: true }))
+  for (const [name, status] of [['i2c-ao', 'applied'], ['spi-cc-1cs', 'unapplied']]) {
+    fs.mkdirSync(path.join(dir, name))
+    fs.writeFileSync(path.join(dir, name, 'status'), status + '\n')
+  }
+  const merged = path.join(dir, 'merged')
+  fs.writeFileSync(merged, 'uart-a\0w1-gpio:pin=11\0')
+  const names = overlays.active({ configfs: dir, merged })
+  assert.deepStrictEqual(names, ['uart-a', 'w1-gpio:pin=11', 'i2c-ao'])
+  const none = path.join(dir, 'absent')
+  assert.deepStrictEqual(overlays.active({ configfs: none, merged: none }), [])
+
+  const used = overlays.users(board.load({ vendor: 'libre-computer', board: 'aml-s905x-cc' }), names)
+  assert.deepStrictEqual(used.get('7J1-3'), ['i2c-ao'])
+  assert.deepStrictEqual(used.get('7J1-11'), ['w1-gpio:pin=11'])
+  assert.strictEqual(used.get('7J1-19'), undefined)
+})
+
+test('a pin an overlay uses: named before it is taken, and still usable', async t => {
+  t.mock.method(overlays, 'users', () => new Map([['7J1-3', ['i2c-ao']]]))
+  const k = fakeKernel()
+  const RED = start('aml-s905x-cc', k)
+  const out = makeNode(RED.types['lc-gpio-out'], { pin: '7J1-3', initial: '' })
+  assert.match(out.warnings[0], /7J1-3 is used by the overlay i2c-ao/)
+  assert.strictEqual(k.requests.length, 0, 'pin claimed before the warning')
+  assert.strictEqual(await out.input(1), undefined)
+  assert.strictEqual(out.warnings.length, 1)
+  assert.deepStrictEqual(out.last, { fill: 'yellow', shape: 'dot', text: '1 (overlay i2c-ao)' })
+  const free = makeNode(RED.types['lc-gpio-in'], { pin: '7J1-13' })
+  assert.deepStrictEqual(free.warnings, [])
+  let body
+  RED.routes['/libre-computer/pins']({}, { json: b => { body = b } })
+  assert.deepStrictEqual(body.pins.find(p => p.id === '7J1-3').overlays, ['i2c-ao'])
+  out.emit('close')
+  free.emit('close')
+})
+
+test('every overlay pin is a pin of its board', () => {
+  let seen = 0
+  for (const b of BOARDS) {
+    const map = board.load({ vendor: 'libre-computer', board: b })
+    const headers = new Set(map.pins.map(p => p.header))
+    for (const [name, ids] of map.overlayPins) {
+      seen++
+      // Revisions share overlays, so one may name a header (9J1) that this revision lacks.
+      for (const id of ids.filter(id => headers.has(id.split('-')[0]))) {
+        assert.ok(map.pins.some(p => p.id === id), `${b} ${name} ${id}`)
+      }
+    }
+  }
+  assert.ok(seen > 300, `only ${seen} overlays`)
 })
 
 test('the editor gets the board and its pins, or the reason there are none', () => {

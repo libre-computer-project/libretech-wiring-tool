@@ -14,8 +14,10 @@ ARCHS    := arm64 arm x64
 MODULES  := $(ARCHS:%=prebuilds/linux-%/gpio.node)
 MAPS     := $(patsubst ../libre-computer/%,boards/%,$(wildcard ../libre-computer/*/gpio.map))
 
+USED     := $(MAPS:gpio.map=overlay.pins)
+
 .PHONY: all test pack clean
-all: $(MODULES) $(MAPS)
+all: $(MODULES) $(MAPS) $(USED)
 
 prebuilds/linux-%/gpio.node: src/gpio.c
 	@mkdir -p $(@D)
@@ -25,6 +27,13 @@ prebuilds/linux-%/gpio.node: src/gpio.c
 boards/%/gpio.map: ../libre-computer/%/gpio.map
 	@mkdir -p $(@D)
 	cp -L $< $@
+
+# The pins each overlay uses, from ldto's own reading of the overlay sources.
+.SECONDEXPANSION:
+boards/%/overlay.pins: ../libre-computer/%/gpio.map $$(wildcard ../libre-computer/$$*/dt/*.dts) ../ldto tools/overlay-pins.sh
+	@mkdir -p $(@D)
+	tools/overlay-pins.sh $* > $@.tmp
+	mv $@.tmp $@
 
 test: all
 	node --test test/*.test.js

@@ -7,6 +7,7 @@
 
 const fs = require('fs')
 const path = require('path')
+const overlays = require('./overlays')
 
 const DMI = '/sys/class/dmi/id'
 const COMPATIBLE = '/proc/device-tree/compatible'
@@ -91,7 +92,15 @@ function load ({ vendor, board } = detect(), roots = MAP_ROOTS) {
   }
   for (const root of roots) {
     const file = path.join(root, board, 'gpio.map')
-    if (fs.existsSync(file)) return { vendor, board, ...parseMap(fs.readFileSync(file, 'utf8')) }
+    if (!fs.existsSync(file)) continue
+    // Made by the package build. A source checkout that was not built has none, and gives no overlay warnings.
+    const used = path.join(root, board, 'overlay.pins')
+    return {
+      vendor,
+      board,
+      ...parseMap(fs.readFileSync(file, 'utf8')),
+      overlayPins: overlays.parse(fs.existsSync(used) ? fs.readFileSync(used, 'utf8') : '')
+    }
   }
   throw new Error(`no pin map for ${board}`)
 }
