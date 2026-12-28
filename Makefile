@@ -87,6 +87,7 @@ CHECK_STACKING := python3 scripts/check-stacking.py
 LINUX_ARG := $(if $(LINUX),--linux $(LINUX))
 CHECK_LWT := python3 scripts/check-lwt.py
 CHECK_OVERLAY_PINS := python3 scripts/check-overlay-pins.py
+CHECK_DRIVERS := python3 scripts/check-drivers.py
 # check-overlay-schema: dt-validate (dtschema) per overlay against the kernel's
 # bindings, reporting only errors the overlay adds. Needs SCHEMA=<processed
 # schema json>; reports, never gates (much of it is binding hygiene).
@@ -120,7 +121,7 @@ all: $(DTOS_REAL) $(DTOS_SYM) $(DEPS_FILES)
 # runnable -- and it is the only thing that answers "would this checker still
 # fail if the defect came back?". It hard-fails: a checker that cannot fire is
 # worse than no checker.
-check: check-self-test check-maps check-rails check-fdtoverlay check-conflicts check-ldto
+check: check-self-test check-maps check-rails check-fdtoverlay check-conflicts check-ldto check-overlay-pins-warn
 
 # check-ldto: the ldto merge/reset/edit lifecycle in a scratch system root
 # (simulated boots: override DTB if present, else the built-in DT). Needs the
@@ -133,6 +134,7 @@ check-self-test:
 	$(CHECK_PINMUX) --self-test
 	$(CHECK_FDT) --self-test
 	$(CHECK_OVERLAY_PINS) --self-test
+	$(CHECK_DRIVERS) --self-test
 	$(CHECK_STACKING) --self-test
 	$(CHECK_OVERLAY_SCHEMA) --self-test
 	$(VERIFY_GPIO) --self-test
@@ -154,6 +156,12 @@ check-rails:
 
 check-overlay-pins:
 	$(CHECK_OVERLAY_PINS) $(CHECK_PINMUX_ARGS) $(LINUX_ARG)
+
+check-overlay-pins-warn:
+	$(CHECK_OVERLAY_PINS) $(CHECK_PINMUX_ARGS) $(LINUX_ARG) || true
+
+check-drivers:
+	$(CHECK_DRIVERS) $(CHECK_PINMUX_ARGS) $(LINUX_ARG)
 
 check-stacking: $(DTOS) $(DEPS_FILES)
 	$(CHECK_STACKING) $(CHECK_PINMUX_ARGS) $(LINUX_ARG)

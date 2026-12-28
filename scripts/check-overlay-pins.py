@@ -571,6 +571,127 @@ FAMILY = {"gxl": "meson", "g12a": "meson", "h3": "sunxi", "h5": "sunxi",
 BINDING = {"gxl": "meson-gxl-gpio.h", "g12a": "meson-g12a-gpio.h"}
 
 
+# Per-board electrical and shared-pin constraints that DT syntax/pinctrl
+# collisions alone do not catch. Keyed by (board_slug_prefix_or_exact, pad).
+ELECTRICAL_HAZARDS: dict[tuple[str, str], tuple[str, str]] = {
+    ("aml-s905x-cc", "TEST_N"): (
+        "output-only",
+        "TEST_N (7J1.15 / GPOAO_14) is output-only; cannot be used as input or IRQ",
+    ),
+    ("all-h3-cc-h5", "PC0"): ("no-eint", "PC0 (7J1.19) has no GPIO EINT interrupt capability"),
+    ("all-h3-cc-h5", "PC1"): ("no-eint", "PC1 (7J1.21) has no GPIO EINT interrupt capability"),
+    ("all-h3-cc-h5", "PC2"): ("no-eint", "PC2 (7J1.23) has no GPIO EINT interrupt capability"),
+    ("all-h3-cc-h5", "PC3"): ("no-eint", "PC3 (7J1.24) has no GPIO EINT interrupt capability"),
+    ("aml-a311d-cm-rpi-cm4-io", "GPIOH_8"): (
+        "open-drain",
+        "GPIOH_8 (J8.26) is open-drain with no pull-up; mark GPIO_OPEN_DRAIN and note pull-up",
+    ),
+    ("aml-s905d3-cm-rpi-cm4-io", "GPIOH_8"): (
+        "open-drain",
+        "GPIOH_8 (J8.26) is open-drain with no pull-up; mark GPIO_OPEN_DRAIN and note pull-up",
+    ),
+    ("roc-rk3328-cc", "GPIO2_A4"): (
+        "pmic-i2c",
+        "GPIO2_A4 (J1.27) is shared with RK805 PMIC I2C1; never mux to non-I2C (e.g. PWM0)",
+    ),
+    ("roc-rk3328-cc", "GPIO2_A5"): (
+        "pmic-i2c",
+        "GPIO2_A5 (J1.28) is shared with RK805 PMIC I2C1; never mux to non-I2C (e.g. PWM1)",
+    ),
+    ("roc-rk3328-cc", "GPIO2_A0"): (
+        "console-uart",
+        "GPIO2_A0 (J1.36) is UART2_TX serial console",
+    ),
+    ("roc-rk3328-cc", "GPIO2_A1"): (
+        "console-uart",
+        "GPIO2_A1 (J1.38) is UART2_RX serial console",
+    ),
+}
+
+INPUT_GPIO_PROPS = {"irq-gpios", "int-gpios", "interrupt-gpios"}
+INPUT_COMPATS = ("pps-gpio", "w1-gpio", "gpio-keys", "rotary-encoder", "dht11")
+
+
+def electrical_hazards(board_name: str, res: "Resolver", mine: list[str],
+                       own: set[str]) -> list[str]:
+    """Flag overlays that violate known electrical/shared-pin constraints."""
+    out: list[str] = []
+    for pad in sorted(own):
+        entry = ELECTRICAL_HAZARDS.get((board_name, pad))
+        if not entry:
+            continue
+        kind, msg = entry
+        for p in mine:
+            props = res.t.nodes.get(p, {})
+            if not res.enabled(p):
+                continue
+            compat = " ".join(strings(props.get("compatible", "")))
+            if kind == "output-only":
+                if pad in res.irq_prop_pads(p, props):
+                    out.append(f"{pad}: {msg} (used as interrupt in {p})")
+                    continue
+                for k, v in props.items():
+                    if k in INPUT_GPIO_PROPS or (k == "gpios" and any(c in compat for c in INPUT_COMPATS)):
+                        if pad in res.gpio_prop_pads(v):
+                            out.append(f"{pad}: {msg} (used by {k} in {p})")
+            elif kind == "no-eint":
+                if pad in res.irq_prop_pads(p, props):
+                    out.append(f"{pad}: {msg} (used as interrupt in {p})")
+                for k in INPUT_GPIO_PROPS:
+                    if k in props and pad in res.gpio_prop_pads(props[k]):
+                        out.append(f"{pad}: {msg} (used by {k} in {p})")
+            elif kind == "pmic-i2c":
+                if "i2c" not in p.lower() and "i2c" not in compat.lower():
+                    if pad in res.node_pads(p):
+                        out.append(f"{pad}: {msg} (claimed by {p})")
+            elif kind == "console-uart":
+                if "serial" not in p.lower() and "uart" not in compat.lower():
+                    if pad in res.node_pads(p):
+                        out.append(f"{pad}: {msg} (claimed by {p})")
+    return out
+
+
+def device_role(stem: str, rpins: frozenset[int]) -> str | None:
+    """Normalize board-specific bus prefix + header bus slot to a cross-board peripheral role."""
+    m = re.match(r"^i2c-(?:ao|a|b|0|1|2|3)-(.+)$", stem)
+    if m:
+        if {3, 5} <= rpins:
+            return f"I2C_0:{m.group(1)}"
+        if {27, 28} <= rpins:
+            return f"I2C_1:{m.group(1)}"
+        return None
+    m = re.match(r"^spi-(?:cc|cc0|cc1|0|1)-(1cs|2cs)-(.+)$", stem)
+    if m:
+        if {19, 21, 23, 24} <= rpins:
+            return f"SPI_0_{m.group(1).upper()}:{m.group(2)}"
+        return None
+    return None
+
+
+def parity_findings(
+    role_entries: dict[str, dict[str, tuple[frozenset[int], str | None]]]
+) -> tuple[list[str], list[str]]:
+    """Compare cross-board peripheral overlays sharing a device_role.
+    Returns (missing_aliases, pin_drifts)."""
+    missing_aliases: list[str] = []
+    pin_drifts: list[str] = []
+    for role, by_board in sorted(role_entries.items()):
+        if len(by_board) < 2:
+            continue
+        pin_sets = {pins for pins, _ in by_board.values() if pins}
+        mapped = {alias for _, alias in by_board.values() if alias}
+        if len(pin_sets) > 1:
+            detail = ", ".join(f"{b}={sorted(p)}" for b, (p, _) in sorted(by_board.items()))
+            pin_drifts.append(f"{role}: pin sets differ across boards ({detail})")
+        elif len(pin_sets) == 1 and not mapped:
+            pins = sorted(next(iter(pin_sets)))
+            boards = ", ".join(sorted(by_board))
+            missing_aliases.append(
+                f"{role}: on {len(by_board)} boards ({boards}) at identical pins {pins} with no H40P_* dt.map alias"
+            )
+    return missing_aliases, pin_drifts
+
+
 def check_slots(board: Path, base: Path, family: str, groups, bindings, irqids,
                 edges, stats: dict) -> None:
     """Every dt.map key (this board's, symlinked maps included) against the
@@ -640,6 +761,17 @@ def check_board(board: Path, roots, linux: Path, stats: dict) -> None:
     map_rows = [r for r in lwt.load_gpio_map(board / "gpio.map")
                 if not r.get("_bad") and r["chip"] not in lwt.POWER_CHIPS]
     header_pads = {r["name"].rstrip("*") for r in map_rows}
+    rpi_hdr = lwt.read_rpi_header(board / "gpio.map") if (board / "gpio.map").is_file() else None
+    rpi_pin_of = {
+        r["name"].rstrip("*"): int(r["pin"])
+        for r in map_rows if rpi_hdr and r["header"] == rpi_hdr
+    }
+    alias_of: dict[str, str] = {}
+    if (board / "dt.map").is_file():
+        for line in (board / "dt.map").read_text().splitlines():
+            if line.strip() and not line.startswith("#") and len(line.split()) >= 2:
+                k, v = line.split()[:2]
+                alias_of[v] = k
     base_symbols = Tree(parse_dts(dts_of(base))).symbols
     base_compat = fdt.root_compatible(base)
     edges = fdt.load_deps(board / "dt.deps")
@@ -697,9 +829,19 @@ def check_board(board: Path, roots, linux: Path, stats: dict) -> None:
                 stats["collide"] += 1
                 print(f"COLLIDE: {board.name}/{stem}: muxes {pads}, which {path} "
                       f"already holds")
+            for hmsg in electrical_hazards(board.name, res, mine, own):
+                stats["hazard"] += 1
+                print(f"HAZARD: {board.name}/{stem}: {hmsg}")
             for prov in chain[:-1]:
                 for p in touched(Tree(parse_dts(dts_of(prov))), base_symbols):
                     whole |= res.node_pads(p)
+            if rpi_pin_of:
+                rpins = frozenset(rpi_pin_of[p] for p in whole if p in rpi_pin_of)
+                role = device_role(stem, rpins) if rpins else None
+                if role:
+                    stats["role_entries"].setdefault(role, {})[board.name] = (
+                        rpins, alias_of.get(stem)
+                    )
             doc = documented_pads(dts)
             undoc, stale = pin_findings(own, whole, doc, header_pads)
             if stats.get("explain") and (undoc or stale):
@@ -892,6 +1034,33 @@ def self_test() -> int:
          Resolver("rockchip", Tree(parse_dts(
              '/ {\n\tp {\n\t\trockchip,pins = <0x03 0x19 0x01 0x08>;\n\t};\n};\n')),
              {}, None).pinctrl_pads("/p"), {"GPIO3_D1"}),
+        ("HAZARD: output-only TEST_N used as w1-gpio fires",
+         len(electrical_hazards(
+             "aml-s905x-cc",
+             Resolver("meson", Tree(parse_dts(
+                 '/ {\n\taobus {\n\t\tcompatible = "amlogic,meson-gxl-aobus-pinctrl";\n'
+                 '\t\tgpio_ao: bank {\n\t\t\tphandle = <0x01>;\n\t\t\tgpio-controller;\n\t\t\t#gpio-cells = <0x02>;\n'
+                 '\t\t};\n\t};\n\tw1 {\n\t\tcompatible = "w1-gpio";\n\t\tgpios = <0x01 0x0a 0x00>;\n\t};\n};\n')),
+                 {}, ({10: "TEST_N"}, {})),
+             ["/w1"], {"TEST_N"})), 1),
+        ("HAZARD: PMIC I2C pin muxed by non-I2C PWM node fires",
+         len(electrical_hazards(
+             "roc-rk3328-cc",
+             Resolver("rockchip", Tree(parse_dts(
+                 '/ {\n\tp: pwm0-pin {\n\t\tphandle = <0x01>;\n\t\trockchip,pins = <0x02 0x04 0x01 0x00>;\n\t};\n'
+                 '\tpwm {\n\t\tcompatible = "rockchip,rk3328-pwm";\n\t\tpinctrl-0 = <0x01>;\n\t\tpinctrl-names = "default";\n\t};\n};\n')),
+                 {}, None),
+             ["/pwm"], {"GPIO2_A4"})), 1),
+        ("PARITY: 2 boards at identical pins with no H40P alias fire",
+         len(parity_findings({"SPI_1CS:enc28j60": {
+             "a": (frozenset({19, 21, 22, 23, 24}), None),
+             "b": (frozenset({19, 21, 22, 23, 24}), None),
+         }})[0]), 1),
+        ("DRIFT: 2 boards at different pins fire",
+         len(parity_findings({"SPI_1CS:pitft22": {
+             "a": (frozenset({19, 21, 22, 23, 24, 31}), None),
+             "b": (frozenset({19, 21, 22, 23, 24}), None),
+         }})[1]), 1),
     ]
     fails = 0
     for what, got, want in cases:
@@ -913,6 +1082,8 @@ def main() -> int:
     ap.add_argument("--fix", action="store_true",
                     help="rewrite each flagged overlay's Pins: block from gpio.map: "
                          "its own header pads plus documented pads the chain muxes")
+    ap.add_argument("--parity", action="store_true",
+                    help="report cross-board overlays eligible for H40P_* aliases or with pin-set drift")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args()
     if a.self_test:
@@ -924,26 +1095,34 @@ def main() -> int:
         return 0
     roots = [Path(d) for d in a.dtb_dir] + fdt.home_paths()
     stats = {"overlays": 0, "with_pads": 0, "undocumented": 0, "stale": 0, "skip": 0,
-             "missing": 0, "collide": 0, "merge": 0, "dead": 0,
+             "missing": 0, "collide": 0, "hazard": 0, "merge": 0, "dead": 0,
              "explain": a.explain, "fix": a.fix,
-             "fixed": 0, "slots": 0, "slot_bad": 0, "keypins": {}}
+             "fixed": 0, "slots": 0, "slot_bad": 0, "keypins": {}, "role_entries": {}}
     for board in fdt.board_dirs(a.board):
         check_board(board, roots, linux, stats)
     shared = [] if a.board else shared_findings(stats["keypins"])
     for f in shared:
         print(f"SHARED: dt.map {f}")
+    missing_aliases, pin_drifts = ([], []) if a.board else parity_findings(stats["role_entries"])
+    if a.parity:
+        for m in missing_aliases:
+            print(f"PARITY: {m}")
+        for d in pin_drifts:
+            print(f"DRIFT: {d}")
     print(f"check-overlay-pins: {stats['overlays']} overlays resolved, "
           f"{stats['with_pads']} mux header pads; {stats['undocumented']} undocumented, "
           f"{stats['stale']} stale, {stats['missing']} on no package pad, "
           f"{stats['collide']} colliding with an enabled node, "
+          f"{stats['hazard']} electrical hazard(s), "
           f"{stats['merge']} rewriting an existing node, "
           f"{stats['dead']} device(s) under a disabled node, "
           f"{stats.get('residue', 0)} with Notes residue; "
           f"{stats['slots']} dt.map keys checked, {stats['slot_bad']} off their slot, "
           f"{len(shared)} not shared by 2+ boards at identical pins; "
+          f"{len(missing_aliases)} parity alias candidate(s), {len(pin_drifts)} pin-set drift(s); "
           f"{stats['skip']} board(s) without a base DTB")
     return 1 if (stats["undocumented"] or stats["stale"] or stats["missing"]
-                 or stats["collide"] or stats["merge"] or stats["dead"]
+                 or stats["collide"] or stats["hazard"] or stats["merge"] or stats["dead"]
                  or stats.get("residue") or stats["slot_bad"] or shared) else 0
 
 
