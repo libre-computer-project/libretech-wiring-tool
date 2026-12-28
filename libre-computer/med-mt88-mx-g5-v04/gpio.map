@@ -20,7 +20,7 @@
 # each also reaches a second GPIO through a 0R option (noted below).
 #
 # Chip 0 is pinctrl_paris (190 lines, legacy sysfs base 512), measured on this
-# board 2026-11-25 (the s7-nyc G5, linux 6.18.63-lc DRAM-booted, no eMMC write):
+# board 2026-11-25 (linux 6.18.63-lc):
 #   /sys/class/gpio/gpiochip512 base=512 label=pinctrl_paris ngpio=190
 #   gpiochip0: 190 GPIOs, parent: platform/10005000.pinctrl, pinctrl_paris:
 # so Line is n and sysfs is 512+n.

@@ -24,9 +24,10 @@ prebuilds/linux-%/gpio.node: src/gpio.c
 	$(CC_$*) $(CFLAGS) -Wall -Wextra -Werror -std=gnu11 -fPIC -shared -pthread \
 		-fvisibility=hidden -I$(NODE_INC) -Wl,-z,relro,-z,now -s -o $@ $<
 
-boards/%/gpio.map: ../libre-computer/%/gpio.map
+# The rows, the header declaration and the copyright; not the notes on where each row was read.
+boards/%/gpio.map: ../libre-computer/%/gpio.map Makefile
 	@mkdir -p $(@D)
-	cp -L $< $@
+	grep -E '^[^#]|^# ?(rpi-header|Copyright|SPDX)' $< > $@
 
 # The pins each overlay uses, from ldto's own reading of the overlay sources.
 .SECONDEXPANSION:

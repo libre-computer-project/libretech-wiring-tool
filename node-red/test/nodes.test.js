@@ -93,6 +93,9 @@ test('every pin of every board resolves to the line lgpio uses', { concurrency: 
       rows.set(`${c[0]}-${c[1]}`, `${c[2]}\t${c[3]}`)
     }
     assert.strictEqual(map.pins.length, rows.size, b)
+    // The package's copy has the source's notes removed; nothing else may differ.
+    const source = board.load({ vendor: 'libre-computer', board: b }, [path.join(LWT, 'libre-computer')])
+    assert.deepStrictEqual([map.rpiHeader, map.pins], [source.rpiHeader, source.pins], b)
     for (const p of map.pins.filter(p => p.gpio)) {
       assert.strictEqual(`${p.chip}\t${p.line}`, rows.get(p.id), `${b} ${p.id}`)
       checked++
