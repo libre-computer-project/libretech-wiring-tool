@@ -47,12 +47,19 @@ stop() {
 trap stop EXIT
 
 # The level and direction the kernel reports for a line: "out hi", "in lo", or "free".
+# Boards with gpio-line-names list unclaimed lines too (no "|consumer" or direction).
 kernel_view() { # <chip> <line>
 	"${root[@]}" cat /sys/kernel/debug/gpio | awk -v chip="gpiochip$1" -v line="$2" '
 		/^gpiochip/ { on = ($1 == chip ":"); split($0, r, "GPIOs "); split(r[2], b, "-"); base = b[1] + 0; next }
 		on && match($0, /gpio-[0-9]+/) {
 			n = substr($0, RSTART + 5, RLENGTH - 5) + 0
-			if (n - base == line || n == line) { seen = 1; dir = / out /? "out" : "in"; lvl = / hi/? "hi" : "lo"; print dir, lvl; exit }
+			if ((n - base == line || n == line) && /\|.*\) +(in|out) +(hi|lo)/) {
+				seen = 1
+				dir = /\) +out / ? "out" : "in"
+				lvl = /\) +(in|out) +hi/ ? "hi" : "lo"
+				print dir, lvl
+				exit
+			}
 		}
 		END { if (!seen) print "free" }'
 }
