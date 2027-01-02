@@ -70,6 +70,7 @@ module.exports = function (RED) {
     node.on('close', () => {
       if (line) line.close()
       line = null
+      node.status({})
     })
   }
 
@@ -92,6 +93,7 @@ module.exports = function (RED) {
     if (config.initial === '0' || config.initial === '1') {
       try { open(Number(config.initial)) } catch (err) { fail(node, err) }
     } else {
+      node.status({})
       try { warnOverlay(node, pinFor(config.pin).id) } catch (err) { fail(node, err) }
     }
     node.on('input', (msg, send, done) => {
@@ -110,6 +112,7 @@ module.exports = function (RED) {
     node.on('close', () => {
       if (line) line.close()
       line = null
+      node.status({})
     })
   }
 

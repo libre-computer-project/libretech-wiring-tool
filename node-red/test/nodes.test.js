@@ -154,6 +154,7 @@ test('input: start level, changes, repeats, close', async () => {
   assert.strictEqual(node.sent[0].topic, 'gpio/7J1-7')
   node.emit('close')
   assert.strictEqual(k.held.size, 0)
+  assert.deepStrictEqual(node.last, {}, 'input status must be cleared on close')
   line.cb(1)
   assert.strictEqual(node.sent.length, 3, 'message after close')
 })
@@ -178,6 +179,7 @@ test('output: waits for a message, accepts switch words, refuses the rest', asyn
   const k = fakeKernel()
   const node = makeNode(start('aml-s905x-cc', k).types['lc-gpio-out'], { pin: '7J1-11', initial: '' })
   assert.strictEqual(k.requests.length, 0, 'pin claimed before the first message')
+  assert.deepStrictEqual(node.last, {}, 'empty-initial output must clear stale status on start')
   assert.strictEqual(await node.input('on'), undefined)
   assert.strictEqual(k.requests[0].value, 1, 'first level must be set as the pin turns to output')
   const line = [...k.held.values()][0]
@@ -191,6 +193,7 @@ test('output: waits for a message, accepts switch words, refuses the rest', asyn
   }
   node.emit('close')
   assert.strictEqual(k.held.size, 0)
+  assert.deepStrictEqual(node.last, {}, 'status must be cleared on close')
 })
 
 test('a pin in use is named, and the flow keeps running', () => {
