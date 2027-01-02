@@ -15,7 +15,8 @@ stdenv.mkDerivation {
   dontConfigure = true;
   installPhase = ''
     runHook preInstall
-    make install PREFIX=$out/share/libretech-wiring-tool
+    make install PREFIX=$out/share/libretech-wiring-tool \
+      UDEV_DIR=$out/lib/udev/rules.d SYSUSERS_DIR=$out/lib/sysusers.d
     mkdir -p $out/bin
     for t in lgpio ldto; do
       # LWT_CALLER_PATH keeps the caller's PATH for what ldto starts on the user's behalf ($EDITOR).

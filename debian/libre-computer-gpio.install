@@ -4,3 +4,5 @@ opt/librecomputer/libretech-wiring-tool/libre-computer/*/gpio.map
 # `lgpio debug`: per-board gpio.config names a GPIO_DEBUG_PATH under vendor/
 opt/librecomputer/libretech-wiring-tool/libre-computer/*/gpio.config
 opt/librecomputer/libretech-wiring-tool/vendor
+usr/lib/udev/rules.d/60-libre-computer-gpio.rules
+usr/lib/sysusers.d/libre-computer-gpio.conf

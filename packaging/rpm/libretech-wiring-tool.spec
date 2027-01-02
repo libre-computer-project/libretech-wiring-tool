@@ -61,6 +61,13 @@ cp -a %{lc_stage}/. %{buildroot}/
 
 %post -n libre-computer-gpio
 /usr/sbin/alternatives --install /usr/bin/lgpio lgpio %{lc_prefix}/lgpio 50 || :
+if ! getent group gpio >/dev/null 2>&1; then
+  systemd-sysusers libre-computer-gpio.conf >/dev/null 2>&1 || groupadd -r gpio >/dev/null 2>&1 || :
+fi
+if [ -d /run/udev ] && command -v udevadm >/dev/null 2>&1; then
+  udevadm control --reload-rules >/dev/null 2>&1 || :
+  udevadm trigger --subsystem-match=gpio >/dev/null 2>&1 || :
+fi
 
 %preun -n libre-computer-gpio
 if [ "$1" -eq 0 ]; then /usr/sbin/alternatives --remove lgpio %{lc_prefix}/lgpio || :; fi

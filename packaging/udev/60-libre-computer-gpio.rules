@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Grant the gpio system group read/write access to Linux GPIO character devices.
+SUBSYSTEM=="gpio", KERNEL=="gpiochip[0-9]*", GROUP="gpio", MODE="0660"

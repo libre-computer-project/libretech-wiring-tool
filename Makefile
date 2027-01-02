@@ -2,6 +2,8 @@
 DTC	?= dtc
 DTC_OPTIONS	?= -@ -q
 PREFIX ?= $(DESTDIR)/opt/librecomputer/libretech-wiring-tool
+UDEV_DIR ?= $(DESTDIR)/usr/lib/udev/rules.d
+SYSUSERS_DIR ?= $(DESTDIR)/usr/lib/sysusers.d
 
 # LBS invokes: make BOARD_NAME=<lwt-board>
 # Accept BOARD= as an alias (historical LBS comment; same meaning).
@@ -261,6 +263,8 @@ $(PREFIX)/vendor/%/gpio_debug:
 
 install-lgpio: boarddirs $(DESTGPIOMAPS) $(DESTGPIOCFG) $(DESTGPIODBG)
 	install -p -m 755 lgpio $(PREFIX)
+	install -D -p -m 644 packaging/udev/60-libre-computer-gpio.rules $(UDEV_DIR)/60-libre-computer-gpio.rules
+	install -D -p -m 644 packaging/sysusers/libre-computer-gpio.conf $(SYSUSERS_DIR)/libre-computer-gpio.conf
 
 $(PREFIX)/libre-computer/%/dt.map: boarddirs
 	@if [ -L $(patsubst $(PREFIX)/%,%,$@) ]; then \

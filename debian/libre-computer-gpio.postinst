@@ -1,0 +1,24 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+set -e
+
+if [ "$1" = "configure" ]; then
+    if ! getent group gpio >/dev/null 2>&1; then
+        if command -v systemd-sysusers >/dev/null 2>&1; then
+            systemd-sysusers libre-computer-gpio.conf >/dev/null 2>&1 || true
+        fi
+    fi
+    if ! getent group gpio >/dev/null 2>&1; then
+        if command -v addgroup >/dev/null 2>&1; then
+            addgroup --system --quiet gpio || true
+        elif command -v groupadd >/dev/null 2>&1; then
+            groupadd --system gpio || true
+        fi
+    fi
+    if [ -d /run/udev ] && command -v udevadm >/dev/null 2>&1; then
+        udevadm control --reload-rules >/dev/null 2>&1 || true
+        udevadm trigger --subsystem-match=gpio >/dev/null 2>&1 || true
+    fi
+fi
+
+#DEBHELPER#
