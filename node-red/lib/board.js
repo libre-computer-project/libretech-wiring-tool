@@ -16,9 +16,9 @@ const MAP_ROOTS = [path.join(__dirname, '..', 'boards'), path.join(__dirname, '.
 
 // Pins no flow may claim, by SoC pad name.
 const BLOCKED = {
-  // As an input this pad resets the SoC when low, and with the pull-down on,
-  // the board stays in reset until its power is removed.
-  TEST_N: 'as an input it resets the board'
+  // As an input this pad takes the board down when low, and with the pull-down on,
+  // the board stays off until its power is removed.
+  TEST_N: 'as an input it takes the board down'
 }
 
 function readDmi (name) {

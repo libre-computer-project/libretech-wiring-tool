@@ -33,6 +33,7 @@
 #include <string.h>
 #include <sys/eventfd.h>
 #include <sys/ioctl.h>
+#include <time.h>
 #include <unistd.h>
 
 #define EVENT_QUEUE_MAX	256	/* events waiting for JavaScript, per line */
@@ -241,6 +242,15 @@ static bool post(struct line *l, int value, bool resync)
 	return true;
 }
 
+static int64_t monotonic_ms(void)
+{
+	struct timespec ts;
+
+	if (clock_gettime(CLOCK_MONOTONIC, &ts) < 0)
+		return 0;
+	return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
 static void *event_thread(void *arg)
 {
 	struct line *l = arg;
@@ -250,12 +260,18 @@ static void *event_thread(void *arg)
 		{ .fd = l->stop_fd, .events = POLLIN },
 	};
 	bool lost = false;
+	int64_t resync_at = 0;
 	ssize_t n;
 	size_t i;
-	int r;
+	int r, timeout;
 
 	for (;;) {
-		r = poll(p, 2, lost ? RESYNC_MS : -1);
+		timeout = -1;
+		if (lost) {
+			int64_t rem = resync_at - monotonic_ms();
+			timeout = rem > 0 ? (int)rem : 0;
+		}
+		r = poll(p, 2, timeout);
 		if (r < 0) {
 			if (errno == EINTR)
 				continue;
@@ -263,24 +279,31 @@ static void *event_thread(void *arg)
 		}
 		if (p[1].revents)
 			break;
-		if (r == 0) {
+		if (r > 0) {
+			if (p[0].revents & (POLLERR | POLLHUP | POLLNVAL))
+				break;
+			n = read(l->fd, evs, sizeof(evs));
+			if (n <= 0) {
+				if (n < 0 && (errno == EINTR || errno == EAGAIN))
+					continue;
+				break;
+			}
+			for (i = 0; i < (size_t)n / sizeof(evs[0]); i++) {
+				if (!lost && !post(l, evs[i].id == GPIO_V2_LINE_EVENT_RISING_EDGE, false)) {
+					lost = true;
+					resync_at = monotonic_ms() + RESYNC_MS;
+				}
+			}
+		}
+		if (lost && (r == 0 || monotonic_ms() >= resync_at)) {
 			r = read_level(l->fd);
 			if (r < 0)
 				break;
-			lost = !post(l, r, true);
-			continue;
+			if (post(l, r, true))
+				lost = false;
+			else
+				resync_at = monotonic_ms() + RESYNC_MS;
 		}
-		if (p[0].revents & (POLLERR | POLLHUP | POLLNVAL))
-			break;
-		n = read(l->fd, evs, sizeof(evs));
-		if (n < 0) {
-			if (errno == EINTR || errno == EAGAIN)
-				continue;
-			break;
-		}
-		for (i = 0; i < (size_t)n / sizeof(evs[0]); i++)
-			if (!lost && !post(l, evs[i].id == GPIO_V2_LINE_EVENT_RISING_EDGE, false))
-				lost = true;
 	}
 	return NULL;
 }

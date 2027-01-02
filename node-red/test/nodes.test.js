@@ -116,7 +116,7 @@ test('power pins, unknown pins and other boards are refused', () => {
   assert.throws(() => board.findPin(map, '7J1-1'), /3\.3V, not a GPIO/)
   assert.throws(() => board.findPin(map, '7J1-41'), /has no pin/)
   for (const b of ['aml-s905x-cc', 'aml-s905x-cc-v2', 'aml-s905x-cc-v3']) {
-    assert.throws(() => board.findPin(board.load({ vendor: 'libre-computer', board: b }), '7J1-15'), /resets the board/)
+    assert.throws(() => board.findPin(board.load({ vendor: 'libre-computer', board: b }), '7J1-15'), /takes the board down/)
   }
   assert.throws(() => board.load({ vendor: 'Raspberry Pi', board: 'x' }), /not a Libre Computer board/)
   assert.throws(() => board.load({ vendor: 'libre-computer', board: '../../etc' }), /not a Libre Computer board/)
@@ -220,6 +220,18 @@ test('active overlays: enabled at runtime or merged at boot', t => {
   assert.deepStrictEqual(used.get('7J1-3'), ['i2c-ao'])
   assert.deepStrictEqual(used.get('7J1-11'), ['w1-gpio:pin=11'])
   assert.strictEqual(used.get('7J1-19'), undefined)
+  // A board with no rpi-header ignores bare pin=N rather than inventing "null-N".
+  const noHdr = overlays.users({ rpiHeader: null, overlayPins: new Map() }, ['w1-gpio:pin=11'])
+  assert.strictEqual(noHdr.size, 0)
+})
+
+test('input: closes the handle if the initial read fails', () => {
+  const k = fakeKernel()
+  k.get = () => { throw Object.assign(new Error('EIO'), { code: 'EIO' }) }
+  gpio.setBinding(k)
+  const pin = board.findPin(board.load({ vendor: 'libre-computer', board: 'aml-s905x-cc' }), '7J1-7')
+  assert.throws(() => new gpio.Input(pin, { onChange () {} }), /EIO/)
+  assert.strictEqual(k.held.size, 0, 'handle leaked after get() threw')
 })
 
 test('a pin an overlay uses: named before it is taken, and still usable', async t => {

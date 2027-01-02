@@ -24,6 +24,7 @@ const BIAS = { 'as-is': 0, up: FLAG.BIAS_PULL_UP, down: FLAG.BIAS_PULL_DOWN, off
 const DRIVE = { 'push-pull': 0, 'open-drain': FLAG.OPEN_DRAIN, 'open-source': FLAG.OPEN_SOURCE }
 const CONSUMER = 'node-red'
 const POLL_MS = 10
+const MAX_DEBOUNCE_US = 0xffffffff
 
 let binding
 function native () {
@@ -68,10 +69,10 @@ class Input {
   // onChange(value) is called with every change of the debounced level.
   constructor (pin, { bias = 'as-is', activeLow = false, debounceMs = 0, onChange }) {
     this.pin = pin
-    this.debounceMs = debounceMs
+    this.debounceMs = Math.max(0, Number(debounceMs) || 0)
     this.onChange = onChange
     this.flags = FLAG.INPUT | pick(BIAS, bias, 'pull setting') | (activeLow ? FLAG.ACTIVE_LOW : 0)
-    const debounceUs = Math.round(debounceMs * 1000)
+    const debounceUs = Math.min(MAX_DEBOUNCE_US, Math.round(this.debounceMs * 1000))
     const n = native()
     try {
       this.handle = n.request(chipPath(pin), pin.line, this.flags | FLAG.EDGE_RISING | FLAG.EDGE_FALLING,
@@ -88,7 +89,12 @@ class Input {
       this.polling = true
       this.edgeError = err.code
     }
-    this.value = n.get(this.handle)
+    try {
+      this.value = n.get(this.handle)
+    } catch (err) {
+      this.close()
+      throw explain(err, pin)
+    }
     if (this.polling) this._startPolling()
   }
 
@@ -100,9 +106,9 @@ class Input {
 
   _startPolling () {
     let candidate = this.value
-    let since = Date.now()
+    let since = performance.now()
     this.timer = setInterval(() => {
-      const now = Date.now()
+      const now = performance.now()
       let v
       try {
         v = native().get(this.handle)

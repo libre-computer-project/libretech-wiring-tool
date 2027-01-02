@@ -44,7 +44,10 @@ function parse (text) {
 function pinsOf (map, spec) {
   const [name, params = ''] = spec.split(':')
   const moved = /(?:^|,)pin=(?:([^.,]+)\.)?(\d+)(?:,|$)/.exec(params)
-  if (moved) return [`${moved[1] || map.rpiHeader}-${moved[2]}`]
+  if (moved) {
+    const hdr = moved[1] || map.rpiHeader
+    return hdr ? [`${hdr}-${moved[2]}`] : []
+  }
   return map.overlayPins.get(name) || []
 }
 

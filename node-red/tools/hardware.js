@@ -26,7 +26,10 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const EDGES = FLAG.EDGE_RISING | FLAG.EDGE_FALLING
 
 function secondUser (pin) {
-  try { native.request(`/dev/gpiochip${pin.chip}`, pin.line, FLAG.INPUT, 0, 0, 'second', null) } catch (e) { return e.code }
+  try {
+    const h = native.request(`/dev/gpiochip${pin.chip}`, pin.line, FLAG.INPUT, 0, 0, 'second', null)
+    native.close(h)
+  } catch (e) { return e.code }
   return 'none'
 }
 

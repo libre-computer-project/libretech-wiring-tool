@@ -28,7 +28,7 @@ pin lists come from the same maps `lgpio` uses, but the nodes have not run on th
 ## Behaviour to know
 
 - **Pin 15 on Le, Sweet and Das Potato is refused.** It is the SoC's `TEST_N`: as
-  an input that reads low it resets the board, and with the pull-down on, the board
+  an input that reads low it takes the board down, and with the pull-down on, the board
   stays off until its power is removed.
 - **A pin with no free interrupt is polled** every 10 ms. The node's status says so.
 - **gpio out leaves the pin alone until its first message**, unless a start level is set.
